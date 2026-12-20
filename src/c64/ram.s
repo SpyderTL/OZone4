@@ -34,6 +34,14 @@ start:
         sta $dd0d
         lda $dc0d
         lda $dd0d
+.ifdef PRG_BUILD
+        ; The PRG starts from BASIC, so stop the KERNAL CIA timers.
+        lda #0
+        sta $dc0e
+        sta $dc0f
+        sta $dd0e
+        sta $dd0f
+.endif
         lda #0
         sta $d01a
         lda #$ff
@@ -64,7 +72,11 @@ clear_memory:
         jsr keyboard_initialize
         jsr classes_initialize
         jsr devices_initialize
+.ifndef PRG_BUILD
+        ; The PRG build starts from BASIC with interrupts already set up;
+        ; keep them masked until the port owns a timer interrupt.
         cli
+.endif
 .ifdef DEBUG_SELFTEST
         jsr self_test
 .endif

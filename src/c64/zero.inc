@@ -109,10 +109,18 @@ ME_FUNC     = 3
 ME_SIZE     = 5
 
 ; heap: object cells, then the byte area for data
+.ifdef PRG_BUILD
+; PRG build: use RAM under the BASIC ROM, which is free after start.
+CELLBASE    = $a000
+CELLEND     = $b000
+DATABASE    = $b000
+DATAEND     = $c000
+.else
 CELLBASE    = $6000
 CELLEND     = $7000
 DATABASE    = $7000
 DATAEND     = $8000
+.endif
 
 ; input line buffer
 LINEBUF     = $0900
