@@ -92,6 +92,8 @@ new_prompt:
         jsr console_write
         lda #' '
         jsr console_write
+        lda zpY
+        sta zpLineRow          ; row of the current prompt line
         jmp shell_loop
 
 ; Write the result object as text.
@@ -225,6 +227,8 @@ ha_done:
 
 ; Show the history entry selected by zpHistSel on a new prompt line.
 hist_show:
+        lda zpLineLen
+        sta zpSave1            ; old length, for erasing
         lda zpHistCount
         sec
         sbc zpHistSel
@@ -245,8 +249,25 @@ hs_fill:
 hs_filled:
         lda #0
         sta LINEBUF,x
-        lda #$0d
+        ; blank the prompt and the old line on the current row
+        lda zpLineRow
+        sta zpY
+        lda #0
+        sta zpX
+        lda zpSave1
+        clc
+        adc #2
+        sta zpSave1
+hs_erase:
+        lda #' '
         jsr console_write
+        dec zpSave1
+        bne hs_erase
+        ; draw the prompt and the recalled line again
+        lda zpLineRow
+        sta zpY
+        lda #0
+        sta zpX
         lda #'>'
         jsr console_write
         lda #' '

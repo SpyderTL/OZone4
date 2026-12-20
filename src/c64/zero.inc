@@ -46,6 +46,7 @@ zpMode      = $34
 zpLineLen   = $35
 zpHistSel   = $3b          ; 0 = not browsing, 1.. = steps back from newest
 zpHistCount = $3c
+zpLineRow   = $3d          ; screen row where the current prompt line starts
 
 ; input events that are not ASCII characters
 KEY_NONE    = $ff
