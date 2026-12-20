@@ -15,7 +15,7 @@
 .import audio_device_class, sidaudiodevice_class
 .import handler_system_get_devices, handler_system_get_console_devices, handler_system_get_keyboard_devices, handler_system_get_clock_devices
 .import handler_system_get_storage_devices, handler_system_get_graphics_devices, handler_system_get_audio_devices, handler_system_get_network_devices
-.export class_list
+.export class_list, text_to_string, text_get_class, text_create, text_get_name
 .import string_argument, integer_argument, integer_this_value, integer_result, print_bytes
 .export handler_string_upper, handler_string_lower, handler_string_reverse, handler_string_length
 .export handler_string_get, handler_string_to_string
@@ -243,20 +243,21 @@ error_instance_methods:
         .word handler_get_class
         .word 0
 
-text_string:     .byte "String"
 text_integer16:  .byte "Integer16"
-text_class:      .byte "Class"
-text_console:    .byte "Console"
+text_to_string:   .byte "ToString"
+text_string = text_to_string + 2
+text_get_class:   .byte "GetClass"
+text_class = text_get_class + 3
+text_get = text_get_class + 0
+text_get_console_devices: .byte "GetConsoleDevices"
+text_console = text_get_console_devices + 3
 text_error:      .byte "Error"
 text_upper:      .byte "Upper"
 text_lower:      .byte "Lower"
 text_reverse:    .byte "Reverse"
 text_length:     .byte "Length"
-text_get:        .byte "Get"
 text_concatenate:     .byte "Concat"
 text_compare:    .byte "Compare"
-text_to_string:   .byte "ToString"
-text_get_class:   .byte "GetClass"
 text_create:     .byte "Create"
 text_add:        .byte "Add"
 text_subtract:   .byte "Subtract"
@@ -264,8 +265,8 @@ text_multiply:   .byte "Multiply"
 text_divide:     .byte "Divide"
 text_remainder:  .byte "Remainder"
 text_get_name:    .byte "GetName"
-text_print:      .byte "Print"
 text_print_line:  .byte "PrintLine"
+text_print = text_print_line + 0
 text_get_message: .byte "GetMessage"
 text_system:     .byte "System"
 text_get_methods: .byte "GetMethods"
@@ -516,7 +517,6 @@ text_shutdown: .byte "Shutdown"
 text_reset: .byte "Reset"
 text_get_platform: .byte "GetPlatform"
 text_get_devices: .byte "GetDevices"
-text_get_console_devices: .byte "GetConsoleDevices"
 text_get_keyboard_devices: .byte "GetKeyboardDevices"
 text_get_clock_devices: .byte "GetClockDevices"
 text_get_storage_devices: .byte "GetStorageDevices"

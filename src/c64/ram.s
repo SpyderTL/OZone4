@@ -56,7 +56,7 @@ start:
 clear_memory:
         sta $00,x
         inx
-        cpx #$80
+        cpx #$c0
         bne clear_memory
 
         jsr screen_initialize

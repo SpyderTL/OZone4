@@ -60,8 +60,10 @@ D10H     = $7d
 .export audio_device_class, sidaudiodevice_class
 .export handler_system_get_devices, handler_system_get_console_devices, handler_system_get_keyboard_devices, handler_system_get_clock_devices
 .export handler_system_get_storage_devices, handler_system_get_graphics_devices, handler_system_get_audio_devices, handler_system_get_network_devices
+.export iec_send_command_byte, iec_release_bus, iec_delay_short, iec_wait_ack, iec_wait_clock_low, return_this
 .export string_argument, integer_argument, integer_this_value, integer_result, print_bytes
 .import make_string, make_integer16, integer16_to_string, integer16_to_decimal, memory_copy
+.import text_to_string, text_get_class, text_create, text_get_name
 .import span_get_this, span_get_result, set_span, allocate_bytes, object_new, is_error
 .import string_class, integer16_class, console_write
 .import argument_zero, argument_at, object_to_string, call_instance, call_static
@@ -71,6 +73,8 @@ D10H     = $7d
 .import array_class, objectarray_class, method_class, handler_class_get_methods
 .import this_is_array, print_object
 .import handler_get_class
+.import handler_file_open, handler_file_read, handler_file_close, handler_file_to_string
+.import handler_storage_read_block
 
 .segment "EXTRA"
 
@@ -367,25 +371,25 @@ boolean_static_methods:
         .word handler_boolean_false
         .word 0
 
-text_list:        .byte "List"
-text_device:      .byte "Device"
-text_to_string:    .byte "ToString"
-text_get_writer:   .byte "GetWriter"
 text_object_list:  .byte "ObjectList"
+text_list = text_object_list + 6
+text_device:      .byte "Device"
+text_get_writer:   .byte "GetWriter"
+text_set_graphics_mode: .byte "SetGraphicsMode"
+text_ip_address:   .byte "IPAddress"
+
 text_boolean:     .byte "Boolean"
 text_byte_array:   .byte "ByteArray"
 text_get_size:     .byte "GetSize"
-text_get:         .byte "Get"
-text_set:         .byte "Set"
-text_add:         .byte "Add"
+text_get = text_get_writer + 0
+text_set = text_set_graphics_mode + 0
+text_add = text_ip_address + 2
 text_remove:      .byte "Remove"
 text_get_capacity: .byte "GetCapacity"
 text_first:       .byte "First"
 text_last:        .byte "Last"
-text_create:      .byte "Create"
 text_true:        .byte "True"
 text_false:       .byte "False"
-text_get_class:    .byte "GetClass"
 
 ; ---------------------------------------------------------------
 ; ObjectList methods
@@ -1060,13 +1064,13 @@ folder_instance_methods:
 file_instance_methods:
         .word text_read
         .byte 4
-        .word handler_no_disk
+        .word handler_file_read
         .word text_write
         .byte 5
         .word handler_no_disk
         .word text_close
         .byte 5
-        .word return_this
+        .word handler_file_close
         .word text_lines
         .byte 5
         .word handler_empty_list
@@ -1078,37 +1082,36 @@ file_instance_methods:
         .word handler_no_disk
         .word text_to_string
         .byte 8
-        .word handler_object_class_to_string
+        .word handler_file_to_string
         .word 0
 file_static_methods:
         .word text_open
         .byte 4
-        .word handler_no_disk
+        .word handler_file_open
         .word 0
 
 text_storage_device: .byte "StorageDevice"
 text_removable_storage: .byte "RemovableStorage"
-text_partition: .byte "Partition"
-text_file_system: .byte "FileSystem"
 text_commodore_file_system: .byte "CommodoreFileSystem"
-text_folder: .byte "Folder"
-text_file: .byte "File"
+text_file_system = text_commodore_file_system + 9
+text_get_partitions: .byte "GetPartitions"
+text_partition = text_get_partitions + 3
+text_get_folders: .byte "GetFolders"
+text_folder = text_get_folders + 3
+text_file = text_file_system + 0
 text_get_removable: .byte "GetRemovable"
 text_get_block_size: .byte "GetBlockSize"
 text_read_block: .byte "ReadBlock"
 text_write_block: .byte "WriteBlock"
 text_get_reader: .byte "GetReader"
-text_get_partitions: .byte "GetPartitions"
 text_get_file_system: .byte "GetFileSystem"
 text_eject: .byte "Eject"
 text_get_files: .byte "GetFiles"
 text_get_all_files: .byte "GetAllFiles"
-text_get_folders: .byte "GetFolders"
 text_get_all_folders: .byte "GetAllFolders"
-text_get_name: .byte "GetName"
 text_get_kind: .byte "GetKind"
-text_read: .byte "Read"
-text_write: .byte "Write"
+text_read = text_read_block + 0
+text_write = text_get_writer + 3
 text_close: .byte "Close"
 text_lines: .byte "Lines"
 text_open: .byte "Open"
@@ -1143,12 +1146,6 @@ handler_storage_get_block_size:
         sta zpE+1
         jmp integer_result
 
-handler_storage_read_block:
-        jsr argument_zero
-        bcc :+
-        jmp error_argument_missing
-:
-        jmp handler_no_disk
 handler_storage_write_block:
         ldx #1
         jsr argument_at
@@ -1336,13 +1333,12 @@ renderer_instance_methods:
         .word handler_get_class
         .word 0
 
-text_graphics_device: .byte "GraphicsDevice"
 text_vic2_device: .byte "Vic2GraphicsDevice"
+text_graphics_device = text_vic2_device + 4
 text_display_mode: .byte "DisplayMode"
-text_renderer: .byte "Renderer"
 text_vic2_renderer: .byte "Vic2Renderer"
+text_renderer = text_vic2_renderer + 4
 text_console_renderer: .byte "ConsoleRenderer"
-text_set_graphics_mode: .byte "SetGraphicsMode"
 text_get_modes: .byte "GetModes"
 text_set_mode: .byte "SetMode"
 text_clear: .byte "Clear"
@@ -1551,24 +1547,23 @@ ip_address_static_methods:
         .word 0
 
 text_network_device: .byte "NetworkDevice"
-text_network: .byte "Network"
+text_network = text_network_device + 0
 text_network_connection: .byte "NetworkConnection"
-text_internet_connection: .byte "InternetConnection"
+text_connect = text_network_connection + 7
 text_internet_packet: .byte "InternetPacket"
 text_tcp_packet: .byte "TcpPacket"
 text_udp_packet: .byte "UdpPacket"
-text_ip_address: .byte "IPAddress"
+text_get_internet_connection: .byte "GetInternetConnection"
+text_internet_connection = text_get_internet_connection + 3
+text_get_ip4: .byte "GetIPAddress4"
 text_get_hardware_address: .byte "GetHardwareAddress"
 text_get_networks: .byte "GetNetworks"
-text_connect: .byte "Connect"
 text_enable_promiscuous: .byte "EnablePromiscuousMode"
 text_disable_promiscuous: .byte "DisablePromiscuousMode"
 text_get_signal: .byte "GetSignalStrength"
 text_get_virtual_network: .byte "GetVirtualNetworkId"
 text_send: .byte "Send"
 text_receive: .byte "Receive"
-text_get_internet_connection: .byte "GetInternetConnection"
-text_get_ip4: .byte "GetIPAddress4"
 text_get_ip6: .byte "GetIPAddress6"
 text_get_gateway4: .byte "GetGatewayAddress4"
 text_get_gateway6: .byte "GetGatewayAddress6"
@@ -2372,7 +2367,7 @@ rectangle_arguments:
         sta D3
         lda zpF+1
         sta D3H
-        ldx #4
+        ldx #11
         jsr argument_at
         bcc :+
         jmp rectangle_arguments_missing
@@ -2719,8 +2714,8 @@ audio_device_descriptor:
         .byte 8, 0
         .word name_kind_audio
         .byte 5, 0
-text_audio_device: .byte "AudioDevice"
 text_sid_audio: .byte "SidAudioDevice"
+text_audio_device = text_sid_audio + 3
 text_play: .byte "Play"
 text_stop: .byte "Stop"
 name_sid: .byte "MOS 6581"
@@ -2729,7 +2724,6 @@ name_kind_audio: .byte "audio"
 ; ---------------------------------------------------------------
 ; device objects and System.Get*Devices
 device_ready:     .byte 0
-device_storage_object:   .word 0
 device_graphics_object:  .word 0
 device_console_object:   .word 0
 device_keyboard_object:  .word 0
@@ -2741,8 +2735,7 @@ device_renderer_object:    .word 0
 device_audio_object:     .word 0
 boolean_true_object: .word 0
 boolean_false_object:.word 0
-all_devices_table:       .res 14
-storage_devices_table:   .res 4
+all_devices_table:       .res 20
 graphics_devices_table:  .res 4
 console_devices_table:   .res 4
 keyboard_devices_table:  .res 4
@@ -2751,6 +2744,31 @@ network_devices_table:   .res 2
 audio_devices_table:     .res 4
 partitions_table:     .res 4
 modes_table:     .res 4
+
+; storage descriptors and scan list: drives 8, 9, 10, 11
+drive_descriptor_table:
+        .word storage_device_descriptor
+        .word storage_device_descriptor_9
+        .word storage_device_descriptor_10
+        .word storage_device_descriptor_11
+storage_device_descriptor_9:
+        .word name_drive9
+        .byte 12, 0
+        .word name_kind_storage
+        .byte 7, 0
+storage_device_descriptor_10:
+        .word name_drive10
+        .byte 13, 0
+        .word name_kind_storage
+        .byte 7, 0
+storage_device_descriptor_11:
+        .word name_drive11
+        .byte 13, 0
+        .word name_kind_storage
+        .byte 7, 0
+name_drive9:  .byte "Disk Drive 9"
+name_drive10: .byte "Disk Drive 10"
+name_drive11: .byte "Disk Drive 11"
 
 devices_initialize:
         lda device_ready
@@ -2790,18 +2808,6 @@ devices_initialize:
         sta boolean_false_object
         lda zpResult+1
         sta boolean_false_object+1
-        ; storage
-        lda #<storage_device_descriptor
-        sta zpPtr
-        lda #>storage_device_descriptor
-        sta zpPtr+1
-        lda #<removablestorage_class
-        ldx #>removablestorage_class
-        jsr new_device
-        lda zpResult
-        sta device_storage_object
-        lda zpResult+1
-        sta device_storage_object+1
         ; graphics
         lda #<graphics_device_descriptor
         sta zpPtr
@@ -2906,41 +2912,27 @@ devices_initialize:
         sta device_audio_object
         lda zpResult+1
         sta device_audio_object+1
-        ; tables
-        lda device_storage_object
-        sta all_devices_table
-        lda device_storage_object+1
-        sta all_devices_table+1
+        ; tables (storage slots are filled by storage_scan_bus)
         lda device_graphics_object
-        sta all_devices_table+2
+        sta all_devices_table
         lda device_graphics_object+1
-        sta all_devices_table+3
+        sta all_devices_table+1
         lda device_console_object
-        sta all_devices_table+4
+        sta all_devices_table+2
         lda device_console_object+1
-        sta all_devices_table+5
+        sta all_devices_table+3
         lda device_keyboard_object
-        sta all_devices_table+6
+        sta all_devices_table+4
         lda device_keyboard_object+1
-        sta all_devices_table+7
+        sta all_devices_table+5
         lda device_clock_object
-        sta all_devices_table+8
+        sta all_devices_table+6
         lda device_clock_object+1
-        sta all_devices_table+9
+        sta all_devices_table+7
         lda device_audio_object
-        sta all_devices_table+10
+        sta all_devices_table+8
         lda device_audio_object+1
-        sta all_devices_table+11
-        lda #0
-        sta all_devices_table+12
-        sta all_devices_table+13
-        lda device_storage_object
-        sta storage_devices_table
-        lda device_storage_object+1
-        sta storage_devices_table+1
-        lda #0
-        sta storage_devices_table+2
-        sta storage_devices_table+3
+        sta all_devices_table+9
         lda device_graphics_object
         sta graphics_devices_table
         lda device_graphics_object+1
@@ -2993,6 +2985,7 @@ devices_initialize:
         lda #0
         sta modes_table+2
         sta modes_table+3
+        jsr storage_initialize_drives
 devices_initialize_done:
         rts
 
@@ -3007,6 +3000,7 @@ new_device:
 
 handler_system_get_devices:
         jsr devices_initialize
+        jsr storage_scan_bus
         lda #<all_devices_table
         sta zpPtr
         lda #>all_devices_table
@@ -3035,9 +3029,10 @@ handler_system_get_clock_devices:
         jmp build_list
 handler_system_get_storage_devices:
         jsr devices_initialize
-        lda #<storage_devices_table
+        jsr storage_scan_bus
+        lda #<(all_devices_table+10)
         sta zpPtr
-        lda #>storage_devices_table
+        lda #>(all_devices_table+10)
         sta zpPtr+1
         jmp build_list
 handler_system_get_graphics_devices:
@@ -3189,4 +3184,215 @@ print_bytes_loop:
         ora zpCount+1
         bne print_bytes_loop
 print_bytes_done:
+        rts
+
+; ---------------------------------------------------------------
+; IEC serial bus scan for disk drives 8 to 11.
+.segment "CODE"
+
+IEC_DD00 = $dd00
+IEC_DDRA = $dd02
+
+; Create one RemovableStorage object for each drive number once.  The
+; scan code below reuses these objects, so repeated scans do not create
+; duplicate objects or use more memory.
+storage_initialize_drives:
+        ldy #0
+storage_initialize_drives_loop:
+        lda drive_descriptor_table,y
+        sta zpPtr
+        lda drive_descriptor_table+1,y
+        sta zpPtr+1
+        tya
+        pha
+        lda #<removablestorage_class
+        ldx #>removablestorage_class
+        jsr new_device
+        pla
+        tay
+        lda zpResult
+        sta zpDriveObjects,y
+        lda zpResult+1
+        sta zpDriveObjects+1,y
+        iny
+        iny
+        cpy #8
+        bne storage_initialize_drives_loop
+        rts
+
+; Scan the IEC bus for drives 8 to 11 and fill the storage part of
+; all_devices_table with the objects of the drives that answer.
+storage_scan_bus:
+        lda #0
+        sta zpIecCount
+        lda #8
+        sta zpIecDevice
+storage_scan_loop:
+        jsr iec_device_present
+        bcs storage_scan_next
+        lda zpIecDevice
+        and #3
+        asl
+        tax
+        ldy zpIecCount
+        lda zpDriveObjects,x
+        sta all_devices_table+10,y
+        iny
+        lda zpDriveObjects+1,x
+        sta all_devices_table+10,y
+        iny
+        sty zpIecCount
+storage_scan_next:
+        inc zpIecDevice
+        lda zpIecDevice
+        cmp #12
+        bne storage_scan_loop
+        ldy zpIecCount
+        lda #0
+        sta all_devices_table+10,y
+        iny
+        sta all_devices_table+10,y
+        rts
+
+; Check whether the device in zpIecDevice answers as a talker.  Carry
+; clear when it is present.  Leaves the bus released.
+iec_device_present:
+        lda zpIecDevice
+        ora #$40                ; TALK to this device
+        jsr iec_send_command_byte
+        bcs iec_device_absent
+        lda #$6f                ; secondary address 15
+        jsr iec_send_command_byte
+        bcs iec_device_absent
+        lda IEC_DD00
+        ora #$20                ; pull DATA low
+        sta IEC_DD00
+        lda IEC_DD00
+        and #$e7                ; release ATN and CLK
+        sta IEC_DD00
+        jsr iec_wait_clock_low
+        bcs iec_device_absent
+        lda #$5f                ; UNTALK
+        jsr iec_send_command_byte
+        clc
+iec_device_absent:
+        jsr iec_release_bus
+        rts
+
+; Release ATN first, wait a little, then release CLK and DATA.
+iec_release_bus:
+        lda IEC_DD00
+        and #$f7
+        sta IEC_DD00
+        jsr iec_delay_short
+        lda IEC_DD00
+        and #$c7
+        sta IEC_DD00
+        rts
+
+; Short delay, about 60 microseconds.  Clobbers X.
+iec_delay_short:
+        ldx #4
+iec_delay_short_loop:
+        dex
+        bne iec_delay_short_loop
+        rts
+
+; Long delay, about 1 millisecond.  Clobbers Y.
+iec_delay_long:
+        ldy #200
+iec_delay_long_loop:
+        dey
+        bne iec_delay_long_loop
+        rts
+
+; Wait for DATA IN (bit 7) to be high.  Carry clear on success.
+iec_wait_data_high:
+        lda IEC_DD00
+        and #$80
+        beq iec_wait_data_high
+        clc
+        rts
+
+; Wait for CLK IN (bit 6) to be low.  Carry clear on success.
+iec_wait_clock_low:
+        ldx #0
+iec_wait_clock_low_loop:
+        lda IEC_DD00
+        and #$40
+        beq iec_wait_clock_low_done
+        dex
+        bne iec_wait_clock_low_loop
+        sec
+        rts
+iec_wait_clock_low_done:
+        clc
+        rts
+
+; Wait for DATA IN (bit 7) to be low (acknowledge).  Carry clear on success.
+iec_wait_ack:
+        ldx #0
+iec_wait_ack_loop:
+        lda IEC_DD00
+        and #$80
+        beq iec_wait_ack_done
+        dex
+        bne iec_wait_ack_loop
+        sec
+        rts
+iec_wait_ack_done:
+        clc
+        rts
+
+; Send byte in A as an IEC command under ATN.  Carry clear if a device
+; acknowledges the byte.  Leaves ATN and CLK low, DATA released.
+iec_send_command_byte:
+        sta zpIecByte
+        lda #$3f
+        sta IEC_DDRA
+        lda #$0f                ; ATN low, CLK and DATA high (VIC bank 3)
+        ldx #6
+:
+        dex
+        bne :-
+        lda #$1f                ; ATN and CLK low, DATA released
+        sta IEC_DD00
+        jsr iec_delay_long
+        lda IEC_DD00
+        and #$80                ; any device holding DATA low?
+        bne iec_send_failed
+        lda IEC_DD00
+        and #$ef                ; release CLK
+        sta IEC_DD00
+        jsr iec_wait_data_high
+        bcs iec_send_failed
+        lda IEC_DD00
+        ora #$10                ; CLK low: byte starts
+        sta IEC_DD00
+        ldy #8
+iec_send_bit_loop:
+        lsr zpIecByte
+        lda IEC_DD00
+        bcs iec_send_bit_one
+        ora #$20                ; 0 bit pulls DATA low
+        bne iec_send_bit_store
+iec_send_bit_one:
+        and #$df                ; 1 bit releases DATA
+iec_send_bit_store:
+        sta IEC_DD00
+        jsr iec_delay_short
+        lda IEC_DD00
+        and #$ef                ; release CLK: bit is valid
+        sta IEC_DD00
+        jsr iec_delay_short
+        lda IEC_DD00
+        ora #$10                ; CLK low
+        and #$df                ; release DATA
+        sta IEC_DD00
+        jsr iec_delay_short
+        dey
+        bne iec_send_bit_loop
+        jmp iec_wait_ack
+iec_send_failed:
+        sec
         rts

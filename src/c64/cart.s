@@ -1,12 +1,14 @@
 ; OZone4 - C64 16K cartridge boot.
 ; The KERNAL finds "CBM80" at $8004 and jumps through $8000.
-; This stub copies the operating system image and device code to RAM.
+; This stub copies the operating system image and code segments to RAM.
 
 .setcpu "6502"
 
 PAYLOAD     = $4000
 EXTRA       = $c000
 EXTRA2      = $1400
+LOW         = $0c00
+BLOCK       = $0200
 
 src         = $fb
 dst         = $fd
@@ -20,64 +22,30 @@ cnt         = $f7
 
 cartridge_boot:
         sei
-        cld
-        ldx #$ff
-        txs
-        lda #0
-        sta $d015               ; sprites off while copying
-        sta $d020               ; black border
-
-        ; copy the padded RAM image from cartridge ROM to $4000
-        lda #<payload_start
+        ldx #0
+copy_next:
+        lda copy_table,x
         sta src
-        lda #>payload_start
+        lda copy_table+1,x
         sta src+1
-        lda #<PAYLOAD
+        lda copy_table+2,x
         sta dst
-        lda #>PAYLOAD
+        lda copy_table+3,x
         sta dst+1
-        lda #$00                ; 8192 bytes
+        lda copy_table+4,x
         sta cnt
-        lda #$20
+        lda copy_table+5,x
         sta cnt+1
         jsr copy
-
-        ; copy the device code from the cartridge bank to $c000
-        lda #<extra_start
-        sta src
-        lda #>extra_start
-        sta src+1
-        lda #<EXTRA
-        sta dst
-        lda #>EXTRA
-        sta dst+1
-        lda #$00                ; 4096 bytes
-        sta cnt
-        lda #$10
-        sta cnt+1
-        jsr copy
-
-        ; copy the second part of the device code to $1400
-        lda #<extra2_start
-        sta src
-        lda #>extra2_start
-        sta src+1
-        lda #<EXTRA2
-        sta dst
-        lda #>EXTRA2
-        sta dst+1
-        lda #$00                ; 3072 bytes
-        sta cnt
-        lda #$0c
-        sta cnt+1
-        jsr copy
-
+        txa
+        clc
+        adc #6
+        tax
+        cpx #30
+        bne copy_next
         jmp PAYLOAD
 
 copy:
-        lda cnt
-        ora cnt+1
-        beq copy_done
         ldy #0
         lda (src),y
         sta (dst),y
@@ -91,21 +59,33 @@ copy:
         bne :+
         dec cnt+1
 :       dec cnt
-        jmp copy
-copy_done:
+        lda cnt
+        ora cnt+1
+        bne copy
         rts
 
 cartridge_warm:
         rti
 
-.segment "CARTDATA"
+copy_table:
+        .word payload_start, PAYLOAD, payload_end-payload_start
+        .word extra_start, EXTRA, extra_end-extra_start
+        .word extra2_start, EXTRA2, extra2_end-extra2_start
+        .word low_start, LOW, low_end-low_start
+        .word block_start, BLOCK, block_end-block_start
+
 payload_start:
         .incbin "build/payload.bin"
 payload_end:
-
-.segment "CARTEXTRA"
 extra_start:
         .incbin "build/extra.bin"
+extra_end:
 extra2_start:
         .incbin "build/extra2.bin"
-        .res $1f20 - * + extra_start, $ff
+extra2_end:
+low_start:
+        .incbin "build/low.bin"
+low_end:
+block_start:
+        .incbin "build/block.bin"
+block_end:

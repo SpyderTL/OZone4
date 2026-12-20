@@ -62,6 +62,12 @@ zpmDot      = $44          ; position of the '.' in the line
 zpArrPtr    = $64
 zpArrLen    = $66
 
+; IEC bus scan (devices2)
+zpIecByte   = $68
+zpIecDevice = $69
+zpIecCount  = $6a
+zpDriveObjects = $98         ; four drive object pointers, one per drive 8 to 11
+
 ; input events that are not ASCII characters
 KEY_NONE    = $ff
 KEY_UP      = $80          ; up arrow: recall an older command

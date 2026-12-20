@@ -6,7 +6,8 @@
 .export handler_class_get_methods, handler_method_to_string
 .export this_is_array, print_object
 
-.import make_string, make_integer16, integer16_to_string, string_to_integer16, memory_copy
+.import make_string, make_integer16, integer16_to_string, integer16_to_decimal, string_to_integer16, memory_copy
+.import bytearray_class
 .import span_get_this, span_get_result, set_span, allocate_bytes, object_new
 .import error_argument_missing, error_argument_type, error_index_range, error_overflow
 .import error_divide_by_zero, error_out_of_memory, message_clear, message_add_zero_terminated, message_add_memory, message_finish, error_message
@@ -18,6 +19,7 @@
 .import handler_console_print, handler_console_print_line
 .import handler_error_get_message, handler_error_to_string
 .import string_class, integer16_class, class_class, console_class, error_class, system_class
+.import text_to_string
 
 .segment "EXTRA"
 
@@ -61,9 +63,8 @@ method_instance_methods:
         .word 0
 
 
-text_to_string:   .byte "ToString"
-text_array:      .byte "Array"
 text_object_array: .byte "ObjectArray"
+text_array = text_object_array + 6
 text_method:     .byte "Method"
 
 ; ---------------------------------------------------------------
@@ -239,7 +240,41 @@ this_is_array_no:
 ; Carry set when the value was an array (a CR follows each element).
 print_object:
         jsr this_is_array
-        bcs print_object_array
+        bcc print_object_scalar
+        ldy #OBJ_CLASS
+        lda (zpThis),y
+        cmp #<bytearray_class
+        bne print_object_array
+        iny
+        lda (zpThis),y
+        cmp #>bytearray_class
+        bne print_object_array
+        jsr span_get_this
+        lda zpA
+        sta zpArrPtr
+        lda zpA+1
+        sta zpArrPtr+1
+        lda #0
+        sta zpArrLen
+print_object_bytes_loop:
+        ldy #0
+        lda (zpArrPtr),y
+        sta zpA
+        lda #0
+        sta zpA+1
+        jsr integer16_to_decimal
+        jsr print_bytes
+        lda #$0d
+        jsr console_write
+        inc zpArrPtr
+        bne :+
+        inc zpArrPtr+1
+:
+        inc zpArrLen
+        bne print_object_bytes_loop
+        sec
+        rts
+print_object_scalar:
         jsr object_to_string
         jsr span_get_result
         jsr print_bytes
