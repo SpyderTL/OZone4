@@ -7,4 +7,4 @@ cd "$(dirname "$0")"
 VICE="${VICE:-C:/Games/Commodore 64/GTK3VICE-3.7-win64/bin/x64sc.exe}"
 
 bash build.sh
-exec "$VICE" -cartcrt "$(cygpath -m "$PWD/build/ozone4.crt")" "$@"
+exec "$VICE" -model newntsc -cartcrt "$(cygpath -m "$PWD/build/ozone4.crt")" "$@"

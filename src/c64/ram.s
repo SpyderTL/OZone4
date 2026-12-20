@@ -4,29 +4,27 @@
 
 .export start
 
-.import screen_init, keyboard_init, classes_init, shell_run, console_write
-.import eval_line, obj_tostring
+.import screen_initialize, keyboard_initialize, classes_initialize, shell_run, console_write
+.import evaluate_line, object_to_string
 
 .segment "CODE"
 
 start:
         lda #$34                ; BASIC and KERNAL read-only memories off
         sta $01
-        lda #5
-        sta $d020               ; debug marker: green
         sei
         cld
         ldx #$ff
         txs
 
         ; own interrupt vectors in RAM
-        lda #<irq_null
+        lda #<null_interrupt_handler
         sta $fffe
-        lda #>irq_null
+        lda #>null_interrupt_handler
         sta $ffff
-        lda #<irq_null
+        lda #<null_interrupt_handler
         sta $fffa
-        lda #>irq_null
+        lda #>null_interrupt_handler
         sta $fffb
 
         ; no interrupt sources
@@ -55,62 +53,62 @@ start:
         ; clear the variables
         ldx #2
         lda #0
-clr:
+clear_memory:
         sta $00,x
         inx
         cpx #$80
-        bne clr
+        bne clear_memory
 
-        jsr screen_init
-        jsr keyboard_init
-        jsr classes_init
+        jsr screen_initialize
+        jsr keyboard_initialize
+        jsr classes_initialize
         cli
 .ifdef DEBUG_SELFTEST
-        jsr selftest
+        jsr self_test
 .endif
         jmp shell_run
 
 .ifdef DEBUG_SELFTEST
 ; Evaluate one fixed line and print the result.  For emulator tests only.
-selftest:
+self_test:
         ldx #0
-        stx st_idx
-st_loop:
-        ldx st_idx
+        stx self_test_index
+self_test_loop:
+        ldx self_test_index
         cpx #7
-        bcs stl_done
+        bcs self_test_done
         inx
-        stx st_idx
+        stx self_test_index
         dex
         txa
         asl
         tax
-        lda st_tab,x
+        lda self_test_table,x
         sta zpPtr
-        lda st_tab+1,x
+        lda self_test_table+1,x
         sta zpPtr+1
         ldy #0
-st_copy:
+self_test_copy_line:
         lda (zpPtr),y
         sta LINEBUF,y
-        beq st_eval
+        beq self_test_evaluate
         iny
-        bne st_copy
-st_eval:
+        bne self_test_copy_line
+self_test_evaluate:
         sty zpLineLen
-        jsr eval_line
+        jsr evaluate_line
         lda zpResult
         sta zpThis
         lda zpResult+1
         sta zpThis+1
-        jsr obj_tostring
-        jsr st_print
+        jsr object_to_string
+        jsr self_test_print
         lda #$0d
         jsr console_write
-        jmp st_loop
-stl_done:
+        jmp self_test_loop
+self_test_done:
         rts
-st_print:
+self_test_print:
         ldy #OBJ_START
         lda (zpResult),y
         sta zpA
@@ -123,28 +121,28 @@ st_print:
         iny
         lda (zpResult),y
         sta zpCount+1
-stp_loop:
+self_test_print_loop:
         lda zpCount
         ora zpCount+1
-        beq stp_done
+        beq self_test_print_done
         ldy #0
         lda (zpA),y
         jsr console_write
         PTR_INC zpA
         COUNT_DEC
-        jmp stp_loop
-stp_done:
+        jmp self_test_print_loop
+self_test_print_done:
         rts
-st1:    .byte "7.Subtract(9)", 0
-st2:    .byte "10.Divide(3)", 0
-st3:    .byte "5.Divide(0)", 0
-st4:    .byte "12", 0
-st5:    .byte "12345", 0
-st6:    .byte "40000", 0
-st7:    .byte "9.Add(3)", 0
-st_tab: .word st1, st2, st3, st4, st5, st6, st7, 0
-st_idx: .byte 0
+self_test_line_1:    .byte "7.Subtract(9)", 0
+self_test_line_2:    .byte "10.Divide(3)", 0
+self_test_line_3:    .byte "5.Divide(0)", 0
+self_test_line_4:    .byte "12", 0
+self_test_line_5:    .byte "12345", 0
+self_test_line_6:    .byte "40000", 0
+self_test_line_7:    .byte "9.Add(3)", 0
+self_test_table: .word self_test_line_1, self_test_line_2, self_test_line_3, self_test_line_4, self_test_line_5, self_test_line_6, self_test_line_7, 0
+self_test_index: .byte 0
 .endif
 
-irq_null:
+null_interrupt_handler:
         rti

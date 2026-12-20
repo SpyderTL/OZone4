@@ -2,39 +2,39 @@
 
 .include "zero.inc"
 
-.export class_find, find_method, name_matches, class_obj_of, make_error
-.export msgbuf, msgp, msg_clear, msg_add_z, msg_add_name, msg_add_chr, msg_finish
-.export msg_add_mem
-.export error_msg, error_oom, error_arg_missing, error_arg_type, error_syntax
+.export class_find, find_method, name_matches, class_object_of, make_error
+.export message_buffer, message_pointer, message_clear, message_add_zero_terminated, message_add_name, message_add_character, message_finish
+.export message_add_memory
+.export error_message, error_out_of_memory, error_argument_missing, error_argument_type, error_syntax
 .export error_too_deep, error_unknown_class, error_no_method, error_overflow
-.export error_literal_overflow, error_div_zero, error_index_range
+.export error_literal_overflow, error_divide_by_zero, error_index_range
 
-.import obj_new, set_span, str_len, oom_obj
+.import object_new, set_span, string_length, out_of_memory_object
 .import class_list, error_class
 
-msgbuf:     .res MSGSIZE
-msgp:       .byte 0
+message_buffer:     .res MSGSIZE
+message_pointer:       .byte 0
 
 ; ---------------------------------------------------------------
 ; Compare zpName/zpNameLen with zpB/zpD.  Carry clear on a match.
 name_matches:
         lda zpNameLen
         cmp zpD
-        bne nm_no
+        bne name_matches_no
         ldy #0
         cpy zpD
-        beq nm_yes
-nm_loop:
+        beq name_matches_yes
+name_matches_loop:
         lda (zpName),y
         cmp (zpB),y
-        bne nm_no
+        bne name_matches_no
         iny
         cpy zpD
-        bne nm_loop
-nm_yes:
+        bne name_matches_loop
+name_matches_yes:
         clc
         rts
-nm_no:
+name_matches_no:
         sec
         rts
 
@@ -45,7 +45,7 @@ class_find:
         sta zpPtr
         lda #>class_list
         sta zpPtr+1
-cf_loop:
+class_find_loop:
         ldy #0
         lda (zpPtr),y
         sta zpB
@@ -53,7 +53,7 @@ cf_loop:
         lda (zpPtr),y
         sta zpB+1
         ora zpB
-        beq cf_none
+        beq class_find_none
         ldy #CLS_NAMELEN
         lda (zpB),y
         sta zpD
@@ -76,20 +76,20 @@ cf_loop:
         sta zpB+1
         pla
         sta zpB
-        bcc cf_found
+        bcc class_find_found
         lda zpPtr
         clc
         adc #2
         sta zpPtr
-        bcc cf_loop
+        bcc class_find_loop
         inc zpPtr+1
-        jmp cf_loop
-cf_found:
+        jmp class_find_loop
+class_find_found:
         lda zpB
         ldx zpB+1
         clc
         rts
-cf_none:
+class_find_none:
         sec
         rts
 
@@ -99,7 +99,7 @@ cf_none:
 find_method:
         sta zpB
         stx zpB+1
-fm_class:
+find_method_class:
         ldy zpMode
         lda (zpB),y
         sta zpPtr
@@ -107,15 +107,15 @@ fm_class:
         lda (zpB),y
         sta zpPtr+1
         ora zpPtr
-        beq fm_none             ; no method table of this kind
-fm_entry:
+        beq find_method_none             ; no method table of this kind
+find_method_entry:
         ldy #ME_NAME
         lda (zpPtr),y
         sta zpC
         iny
         lda (zpPtr),y
         ora zpC
-        beq fm_parent
+        beq find_method_parent
         ldy #ME_LEN
         lda (zpPtr),y
         sta zpD
@@ -133,15 +133,15 @@ fm_entry:
         sta zpB+1
         pla
         sta zpB
-        bcc fm_found
+        bcc find_method_found
         lda zpPtr
         clc
         adc #ME_SIZE
         sta zpPtr
-        bcc fm_entry
+        bcc find_method_entry
         inc zpPtr+1
-        jmp fm_entry
-fm_found:
+        jmp find_method_entry
+find_method_found:
         ldy #ME_FUNC
         lda (zpPtr),y
         sta zpE
@@ -152,7 +152,7 @@ fm_found:
         ldx zpE+1
         clc
         rts
-fm_parent:
+find_method_parent:
         ldy #CLS_PARENT
         lda (zpB),y
         sta zpC
@@ -160,19 +160,19 @@ fm_parent:
         lda (zpB),y
         sta zpC+1
         ora zpC
-        beq fm_none
+        beq find_method_none
         lda zpC
         sta zpB
         lda zpC+1
         sta zpB+1
-        jmp fm_class
-fm_none:
+        jmp find_method_class
+find_method_none:
         sec
         rts
 
 ; ---------------------------------------------------------------
 ; A/X = class pointer.  Out: zpResult = the Class object.
-class_obj_of:
+class_object_of:
         sta zpC
         stx zpC+1
         ldy #CLS_OBJ
@@ -188,7 +188,7 @@ class_obj_of:
 make_error:
         sta zpA
         stx zpA+1
-        jsr str_len
+        jsr string_length
         sta zpCount
         lda #0
         sta zpCount+1
@@ -198,126 +198,126 @@ make_error:
         sta zpC+1
         lda #<error_class
         ldx #>error_class
-        jsr obj_new
-        bcs me_done
+        jsr object_new
+        bcs make_error_done
         jmp set_span
-me_done:
+make_error_done:
         sec
         rts
 
 ; ---------------------------------------------------------------
-msg_clear:
+message_clear:
         lda #0
-        sta msgp
+        sta message_pointer
         rts
 
-msg_add_chr:
-        ldx msgp
-        sta msgbuf,x
-        inc msgp
+message_add_character:
+        ldx message_pointer
+        sta message_buffer,x
+        inc message_pointer
         rts
 
 ; zpA = bytes, zpD = length
-msg_add_mem:
+message_add_memory:
         ldy #0
-mam_loop:
+message_add_memory_loop:
         cpy zpD
-        beq mam_done
+        beq message_add_memory_done
         lda (zpA),y
-        ldx msgp
-        sta msgbuf,x
-        inc msgp
+        ldx message_pointer
+        sta message_buffer,x
+        inc message_pointer
         iny
-        jmp mam_loop
-mam_done:
+        jmp message_add_memory_loop
+message_add_memory_done:
         rts
 
-msg_add_z:
+message_add_zero_terminated:
         sta zpA
         stx zpA+1
-        jsr str_len
+        jsr string_length
         sta zpD
-        jmp msg_add_mem
+        jmp message_add_memory
 
-msg_add_name:
+message_add_name:
         lda zpName
         sta zpA
         lda zpName+1
         sta zpA+1
         lda zpNameLen
         sta zpD
-        jmp msg_add_mem
+        jmp message_add_memory
 
-msg_finish:
-        ldx msgp
+message_finish:
+        ldx message_pointer
         lda #0
-        sta msgbuf,x
-        lda #<msgbuf
-        ldx #>msgbuf
+        sta message_buffer,x
+        lda #<message_buffer
+        ldx #>message_buffer
         jmp make_error
 
 ; ---------------------------------------------------------------
-error_msg:
+error_message:
         jmp make_error
 
-error_oom:
-        lda #<oom_obj
+error_out_of_memory:
+        lda #<out_of_memory_object
         sta zpResult
-        lda #>oom_obj
+        lda #>out_of_memory_object
         sta zpResult+1
         rts
 
-error_arg_missing:
-        lda #<et_arg_missing
-        ldx #>et_arg_missing
+error_argument_missing:
+        lda #<error_text_argument_missing
+        ldx #>error_text_argument_missing
         jmp make_error
 
-error_arg_type:
-        lda #<et_arg_type
-        ldx #>et_arg_type
+error_argument_type:
+        lda #<error_text_argument_type
+        ldx #>error_text_argument_type
         jmp make_error
 
 error_syntax:
-        lda #<et_syntax
-        ldx #>et_syntax
+        lda #<error_text_syntax
+        ldx #>error_text_syntax
         jmp make_error
 
 error_too_deep:
-        lda #<et_deep
-        ldx #>et_deep
+        lda #<error_text_too_deep
+        ldx #>error_text_too_deep
         jmp make_error
 
-error_div_zero:
-        lda #<et_div_zero
-        ldx #>et_div_zero
+error_divide_by_zero:
+        lda #<error_text_divide_by_zero
+        ldx #>error_text_divide_by_zero
         jmp make_error
 
 error_index_range:
-        lda #<et_range
-        ldx #>et_range
+        lda #<error_text_index_range
+        ldx #>error_text_index_range
         jmp make_error
 
 error_literal_overflow:
-        lda #<et_lit_overflow
-        ldx #>et_lit_overflow
+        lda #<error_text_literal_overflow
+        ldx #>error_text_literal_overflow
         jmp make_error
 
 ; Unknown class "Name"
 error_unknown_class:
-        jsr msg_clear
-        lda #<et_unknown
-        ldx #>et_unknown
-        jsr msg_add_z
+        jsr message_clear
+        lda #<error_text_unknown_class
+        ldx #>error_text_unknown_class
+        jsr message_add_zero_terminated
         lda #'"'
-        jsr msg_add_chr
-        jsr msg_add_name
+        jsr message_add_character
+        jsr message_add_name
         lda #'"'
-        jsr msg_add_chr
-        jmp msg_finish
+        jsr message_add_character
+        jmp message_finish
 
 ; ClassName has no function "Method"
 error_no_method:
-        jsr msg_clear
+        jsr message_clear
         ldy #CLS_NAME
         lda (zpB),y
         sta zpA
@@ -327,34 +327,34 @@ error_no_method:
         ldy #CLS_NAMELEN
         lda (zpB),y
         sta zpD
-        jsr msg_add_mem
-        lda #<et_nomethod
-        ldx #>et_nomethod
-        jsr msg_add_z
+        jsr message_add_memory
+        lda #<error_text_no_method
+        ldx #>error_text_no_method
+        jsr message_add_zero_terminated
         lda #'"'
-        jsr msg_add_chr
-        jsr msg_add_name
+        jsr message_add_character
+        jsr message_add_name
         lda #'"'
-        jsr msg_add_chr
-        jmp msg_finish
+        jsr message_add_character
+        jmp message_finish
 
 ; Integer16 overflow in Method
 error_overflow:
-        jsr msg_clear
-        lda #<et_overflow
-        ldx #>et_overflow
-        jsr msg_add_z
-        jsr msg_add_name
-        jmp msg_finish
+        jsr message_clear
+        lda #<error_text_overflow
+        ldx #>error_text_overflow
+        jsr message_add_zero_terminated
+        jsr message_add_name
+        jmp message_finish
 
-et_oom:             .byte "Out of memory", 0
-et_arg_missing:     .byte "Argument expected", 0
-et_arg_type:        .byte "Wrong argument type", 0
-et_syntax:          .byte "Syntax error", 0
-et_deep:            .byte "Expression too deep", 0
-et_div_zero:        .byte "Divide by zero", 0
-et_range:           .byte "Index out of range", 0
-et_lit_overflow:    .byte "Integer16 overflow in literal", 0
-et_unknown:         .byte "Unknown class ", 0
-et_nomethod:        .byte " has no function ", 0
-et_overflow:        .byte "Integer16 overflow in ", 0
+error_text_out_of_memory:             .byte "Out of memory", 0
+error_text_argument_missing:     .byte "Argument expected", 0
+error_text_argument_type:        .byte "Wrong argument type", 0
+error_text_syntax:          .byte "Syntax error", 0
+error_text_too_deep:            .byte "Expression too deep", 0
+error_text_divide_by_zero:        .byte "Divide by zero", 0
+error_text_index_range:           .byte "Index out of range", 0
+error_text_literal_overflow:    .byte "Integer16 overflow in literal", 0
+error_text_unknown_class:         .byte "Unknown class ", 0
+error_text_no_method:        .byte " has no function ", 0
+error_text_overflow:        .byte "Integer16 overflow in ", 0

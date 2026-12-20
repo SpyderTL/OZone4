@@ -14,11 +14,11 @@ cnt         = $f7
 
 .segment "CART"
 
-        .word cart_boot         ; $8000: cold start vector
-        .word cart_warm         ; $8002: warm start vector
+        .word cartridge_boot         ; $8000: cold start vector
+        .word cartridge_warm         ; $8002: warm start vector
         .byte $c3, $c2, $cd, $38, $30   ; $8004: "CBM80" in PETSCII
 
-cart_boot:
+cartridge_boot:
         sei
         cld
         ldx #$ff
@@ -95,7 +95,7 @@ copy:
 copy_done:
         rts
 
-cart_warm:
+cartridge_warm:
         rti
 
 .segment "CARTDATA"

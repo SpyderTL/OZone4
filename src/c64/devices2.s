@@ -58,19 +58,19 @@ D10H     = $7d
 .export internetconnection_class, internetpacket_class, tcppacket_class
 .export udppacket_class, ipaddress_class
 .export audio_device_class, sidaudiodevice_class
-.export h_sys_getdevices, h_sys_getconsole, h_sys_getkeyboard, h_sys_getclock
-.export h_sys_getstorage, h_sys_getgraphics, h_sys_getaudio, h_sys_getnetwork
-.export str_arg, int_arg, int_this_value, int_result, print_bytes
-.import make_string, make_int16, int16_to_string, int16_to_decimal, mem_copy
-.import span_get_this, span_get_res, set_span, alloc_bytes, obj_new, is_error
+.export handler_system_get_devices, handler_system_get_console_devices, handler_system_get_keyboard_devices, handler_system_get_clock_devices
+.export handler_system_get_storage_devices, handler_system_get_graphics_devices, handler_system_get_audio_devices, handler_system_get_network_devices
+.export string_argument, integer_argument, integer_this_value, integer_result, print_bytes
+.import make_string, make_integer16, integer16_to_string, integer16_to_decimal, memory_copy
+.import span_get_this, span_get_result, set_span, allocate_bytes, object_new, is_error
 .import string_class, integer16_class, console_write
-.import arg0, arg_at, obj_tostring, call_instance, call_static
-.import class_obj_of, error_msg, error_arg_missing, error_arg_type
-.import error_index_range, error_overflow, error_oom
-.import msg_clear, msg_add_z, msg_add_mem, msg_add_chr, msg_finish, msgbuf, msgp
-.import array_class, objectarray_class, method_class, h_class_getmethods
+.import argument_zero, argument_at, object_to_string, call_instance, call_static
+.import class_object_of, error_message, error_argument_missing, error_argument_type
+.import error_index_range, error_overflow, error_out_of_memory
+.import message_clear, message_add_zero_terminated, message_add_memory, message_add_character, message_finish, message_buffer, message_pointer
+.import array_class, objectarray_class, method_class, handler_class_get_methods
 .import this_is_array, print_object
-.import h_getclass
+.import handler_get_class
 
 .segment "EXTRA"
 
@@ -83,7 +83,7 @@ return_this:
         sta zpResult+1
         rts
 
-obj_class_name_string:
+object_class_name_string:
         ldy #OBJ_CLASS
         lda (zpThis),y
         sta zpB
@@ -104,7 +104,7 @@ obj_class_name_string:
         jmp make_string
 
 ; A/X = class, zpPtr = data, zpE = length. Out: zpResult.
-new_obj_span:
+new_object_span:
         sta zpClass
         stx zpClass+1
         lda zpPtr
@@ -117,8 +117,8 @@ new_obj_span:
         sta D3H
         lda zpClass
         ldx zpClass+1
-        jsr obj_new
-        bcs nos_fail
+        jsr object_new
+        bcs new_object_span_fail
         lda D2
         sta zpC
         lda D2H
@@ -130,11 +130,11 @@ new_obj_span:
         jsr set_span
         clc
         rts
-nos_fail:
-        jmp error_oom
+new_object_span_fail:
+        jmp error_out_of_memory
 
 ; zpE = capacity. Out: zpResult = ObjectList, carry clear on success.
-make_objlist:
+make_object_list:
         lda zpE
         sta D0
         lda zpE+1
@@ -151,9 +151,9 @@ make_objlist:
         lda #2
         sta zpCount
 :
-        jsr alloc_bytes
+        jsr allocate_bytes
         bcc :+
-        jmp error_oom
+        jmp error_out_of_memory
 :
         lda zpC
         sta D1
@@ -161,9 +161,9 @@ make_objlist:
         sta D1H
         lda #<objectlist_class
         ldx #>objectlist_class
-        jsr obj_new
+        jsr object_new
         bcc :+
-        jmp error_oom
+        jmp error_out_of_memory
 :
         lda D1
         sta zpC
@@ -197,29 +197,29 @@ build_list:
         sta zpC
         lda D2H
         sta zpC+1
-bl_count:
+build_list_count:
         ldy #0
         lda (zpC),y
         iny
         ora (zpC),y
-        beq bl_count_done
+        beq build_list_count_done
         inc D3
         lda zpC
         clc
         adc #2
         sta zpC
-        bcc bl_count
+        bcc build_list_count
         inc zpC+1
-        jmp bl_count
-bl_count_done:
+        jmp build_list_count
+build_list_count_done:
         lda #8
         sta zpE
         lda #0
         sta zpE+1
-        jsr make_objlist
+        jsr make_object_list
         jsr is_error
         bcc :+
-        jmp bl_done
+        jmp build_list_done
         :
         ldy #OBJ_START
         lda (zpResult),y
@@ -236,9 +236,9 @@ bl_count_done:
         lda D4H
         sta zpPtr+1
         ldx D3
-bl_copy:
+build_list_copy:
         cpx #0
-        beq bl_done
+        beq build_list_done
         ldy #0
         lda (zpC),y
         sta (zpPtr),y
@@ -260,8 +260,8 @@ bl_copy:
         inc zpPtr+1
 :
         dex
-        jmp bl_copy
-bl_done:
+        jmp build_list_copy
+build_list_done:
         lda D3
         asl
         sta D5
@@ -277,145 +277,145 @@ bl_done:
 
 ; ---------------------------------------------------------------
 ; class list for lists and booleans
-array_im:
-        .word txt_getclass
+array_instance_methods:
+        .word text_get_class
         .byte 8
-        .word h_getclass
+        .word handler_get_class
         .word 0
-list_im:
-        .word txt_getclass
+list_instance_methods:
+        .word text_get_class
         .byte 8
-        .word h_getclass
+        .word handler_get_class
         .word 0
-im_empty:
+instance_methods_empty:
         .word 0
 
 list_class:
-        .word txt_list
+        .word text_list
         .byte 4, 0
         .word array_class
-        .word list_im
+        .word list_instance_methods
         .word 0
         .word 0, 0, 0
 objectlist_class:
-        .word txt_objectlist
+        .word text_object_list
         .byte 10, 0
         .word list_class
-        .word objectlist_im
-        .word objectlist_sm
+        .word object_list_instance_methods
+        .word object_list_static_methods
         .word 0, 0, 0
 boolean_class:
-        .word txt_boolean
+        .word text_boolean
         .byte 7, 0
         .word 0
-        .word boolean_im
-        .word boolean_sm
+        .word boolean_instance_methods
+        .word boolean_static_methods
         .word 0, 0, 0
 bytearray_class:
-        .word txt_bytearray
+        .word text_byte_array
         .byte 9, 0
         .word array_class
-        .word im_empty
+        .word instance_methods_empty
         .word 0
         .word 0, 0, 0
 
-objectlist_im:
-        .word txt_getsize
+object_list_instance_methods:
+        .word text_get_size
         .byte 7
-        .word h_list_getsize
-        .word txt_get
+        .word handler_list_get_size
+        .word text_get
         .byte 3
-        .word h_list_get
-        .word txt_set
+        .word handler_list_get
+        .word text_set
         .byte 3
-        .word h_list_set
-        .word txt_add
+        .word handler_list_set
+        .word text_add
         .byte 3
-        .word h_list_add
-        .word txt_remove
+        .word handler_list_add
+        .word text_remove
         .byte 6
-        .word h_list_remove
-        .word txt_getcapacity
+        .word handler_list_remove
+        .word text_get_capacity
         .byte 11
-        .word h_list_getcap
-        .word txt_first
+        .word handler_list_get_capacity
+        .word text_first
         .byte 5
-        .word h_list_first
-        .word txt_last
+        .word handler_list_first
+        .word text_last
         .byte 4
-        .word h_list_last
+        .word handler_list_last
         .word 0
-objectlist_sm:
-        .word txt_create
+object_list_static_methods:
+        .word text_create
         .byte 6
-        .word h_list_create
+        .word handler_list_create
         .word 0
-boolean_im:
-        .word txt_tostring
+boolean_instance_methods:
+        .word text_to_string
         .byte 8
-        .word h_bool_tostring
-        .word txt_getclass
+        .word handler_boolean_to_string
+        .word text_get_class
         .byte 8
-        .word h_getclass
+        .word handler_get_class
         .word 0
-boolean_sm:
-        .word txt_true
+boolean_static_methods:
+        .word text_true
         .byte 4
-        .word h_bool_true
-        .word txt_false
+        .word handler_boolean_true
+        .word text_false
         .byte 5
-        .word h_bool_false
+        .word handler_boolean_false
         .word 0
 
-txt_list:        .byte "List"
-txt_device:      .byte "Device"
-txt_tostring:    .byte "ToString"
-txt_getwriter:   .byte "GetWriter"
-txt_objectlist:  .byte "ObjectList"
-txt_boolean:     .byte "Boolean"
-txt_bytearray:   .byte "ByteArray"
-txt_getsize:     .byte "GetSize"
-txt_get:         .byte "Get"
-txt_set:         .byte "Set"
-txt_add:         .byte "Add"
-txt_remove:      .byte "Remove"
-txt_getcapacity: .byte "GetCapacity"
-txt_first:       .byte "First"
-txt_last:        .byte "Last"
-txt_create:      .byte "Create"
-txt_true:        .byte "True"
-txt_false:       .byte "False"
-txt_getclass:    .byte "GetClass"
+text_list:        .byte "List"
+text_device:      .byte "Device"
+text_to_string:    .byte "ToString"
+text_get_writer:   .byte "GetWriter"
+text_object_list:  .byte "ObjectList"
+text_boolean:     .byte "Boolean"
+text_byte_array:   .byte "ByteArray"
+text_get_size:     .byte "GetSize"
+text_get:         .byte "Get"
+text_set:         .byte "Set"
+text_add:         .byte "Add"
+text_remove:      .byte "Remove"
+text_get_capacity: .byte "GetCapacity"
+text_first:       .byte "First"
+text_last:        .byte "Last"
+text_create:      .byte "Create"
+text_true:        .byte "True"
+text_false:       .byte "False"
+text_get_class:    .byte "GetClass"
 
 ; ---------------------------------------------------------------
 ; ObjectList methods
-h_list_create:
+handler_list_create:
         ldx #0
-        jsr arg_at
-        bcs llc_def
-        jsr int_conv
+        jsr argument_at
+        bcs handler_list_create_default
+        jsr integer_convert
         bcc :+
-        jmp llc_done
+        jmp handler_list_create_done
         :
         lda zpF+1
-        bmi llc_bad
+        bmi handler_list_create_bad
         lda zpF
         sta zpE
         lda zpF+1
         sta zpE+1
-        jmp make_objlist
-llc_def:
+        jmp make_object_list
+handler_list_create_default:
         lda #8
         sta zpE
         lda #0
         sta zpE+1
-        jmp make_objlist
-llc_bad:
-        jmp error_arg_type
-llc_done:
+        jmp make_object_list
+handler_list_create_bad:
+        jmp error_argument_type
+handler_list_create_done:
         rts
 
-h_list_getsize:
+handler_list_get_size:
         jsr span_get_this
         lsr zpCount+1
         ror zpCount
@@ -423,30 +423,30 @@ h_list_getsize:
         sta zpE
         lda #0
         sta zpE+1
-        jmp int_result
+        jmp integer_result
 
-h_list_getcap:
+handler_list_get_capacity:
         ldy #6
         lda (zpThis),y
         sta zpE
         iny
         lda (zpThis),y
         sta zpE+1
-        jmp int_result
+        jmp integer_result
 
-h_list_get:
-        jsr int_arg
+handler_list_get:
+        jsr integer_argument
         bcc :+
-        jmp llg_done
+        jmp handler_list_get_done
         :
         jsr span_get_this
         lsr zpCount+1
         ror zpCount
         lda zpF+1
-        bne llg_range
+        bne handler_list_get_range
         lda zpF
         cmp zpCount
-        bcs llg_range
+        bcs handler_list_get_range
         asl zpF
         rol zpF+1
         lda zpA
@@ -463,33 +463,33 @@ h_list_get:
         lda (zpPtr),y
         sta zpResult+1
         rts
-llg_range:
+handler_list_get_range:
         jmp error_index_range
-llg_done:
+handler_list_get_done:
         rts
 
-h_list_set:
+handler_list_set:
         ldx #1
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp lls_missing
+        jmp handler_list_set_missing
         :
         lda zpArg
         sta D2
         lda zpArg+1
         sta D2H
-        jsr int_arg
+        jsr integer_argument
         bcc :+
-        jmp lls_done
+        jmp handler_list_set_done
         :
         jsr span_get_this
         lsr zpCount+1
         ror zpCount
         lda zpF+1
-        bne lls_range
+        bne handler_list_set_range
         lda zpF
         cmp zpCount
-        bcs lls_range
+        bcs handler_list_set_range
         asl zpF
         rol zpF+1
         lda zpA
@@ -506,18 +506,18 @@ h_list_set:
         lda D2H
         sta (zpPtr),y
         jmp return_this
-lls_missing:
-        jmp error_arg_missing
-lls_range:
+handler_list_set_missing:
+        jmp error_argument_missing
+handler_list_set_range:
         jmp error_index_range
-lls_done:
+handler_list_set_done:
         rts
 
-h_list_first:
+handler_list_first:
         jsr span_get_this
         lda zpCount
         ora zpCount+1
-        beq llf_range
+        beq handler_list_first_range
         ldy #0
         lda (zpA),y
         sta zpResult
@@ -525,14 +525,14 @@ h_list_first:
         lda (zpA),y
         sta zpResult+1
         rts
-llf_range:
+handler_list_first_range:
         jmp error_index_range
 
-h_list_last:
+handler_list_last:
         jsr span_get_this
         lda zpCount
         ora zpCount+1
-        beq lll_range
+        beq handler_list_last_range
         lda zpA
         clc
         adc zpCount
@@ -557,14 +557,14 @@ h_list_last:
         lda (zpPtr),y
         sta zpResult+1
         rts
-lll_range:
+handler_list_last_range:
         jmp error_index_range
 
-h_list_add:
+handler_list_add:
         ldx #0
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp lla_missing
+        jmp handler_list_add_missing
         :
         lda zpArg
         sta D2
@@ -591,11 +591,11 @@ h_list_add:
         lda (zpThis),y
         sta D4H
         lda D4H
-        bne lla_append
+        bne handler_list_add_append
         lda D3
         cmp D4
-        bcs lla_grow
-lla_append:
+        bcs handler_list_add_grow
+handler_list_add_append:
         lda D5
         clc
         adc D6
@@ -619,25 +619,25 @@ lla_append:
         adc #0
         sta (zpThis),y
         jmp return_this
-lla_grow:
+handler_list_add_grow:
         lda D4
         ora D4H
-        bne lla_double
+        bne handler_list_add_double
         lda #1
         sta D7
         lda #0
         sta D7H
-        jmp lla_alloc
-lla_double:
+        jmp handler_list_add_allocate
+handler_list_add_double:
         lda D4
         asl
         sta D7
         lda D4H
         rol
         sta D7H
-        bcc lla_alloc
+        bcc handler_list_add_allocate
         jmp error_overflow
-lla_alloc:
+handler_list_add_allocate:
         lda D7
         asl
         sta zpCount
@@ -645,11 +645,11 @@ lla_alloc:
         rol
         sta zpCount+1
         bcc :+
-        jmp error_oom
+        jmp error_out_of_memory
 :
-        jsr alloc_bytes
+        jsr allocate_bytes
         bcc :+
-        jmp error_oom
+        jmp error_out_of_memory
 :
         lda zpC
         sta D8
@@ -667,7 +667,7 @@ lla_alloc:
         sta zpCount
         lda D6H
         sta zpCount+1
-        jsr mem_copy
+        jsr memory_copy
         lda D8
         sta D5
         lda D8H
@@ -684,23 +684,23 @@ lla_alloc:
         iny
         lda D7H
         sta (zpThis),y
-        jmp lla_append
-lla_missing:
-        jmp error_arg_missing
+        jmp handler_list_add_append
+handler_list_add_missing:
+        jmp error_argument_missing
 
-h_list_remove:
-        jsr int_arg
+handler_list_remove:
+        jsr integer_argument
         bcc :+
-        jmp llr_done
+        jmp handler_list_remove_done
         :
         jsr span_get_this
         lsr zpCount+1
         ror zpCount
         lda zpF+1
-        bne llr_range
+        bne handler_list_remove_range
         lda zpF
         cmp zpCount
-        bcs llr_range
+        bcs handler_list_remove_range
         asl zpF
         rol zpF+1
         lda zpA
@@ -715,12 +715,12 @@ h_list_remove:
         lda zpF
         lsr
         sta D3
-llr_loop:
+handler_list_remove_loop:
         inc D3
         lda D3
         cmp D2
         bcc :+
-        jmp llr_shift_done
+        jmp handler_list_remove_shift_done
         :
         lda zpPtr
         clc
@@ -739,10 +739,10 @@ llr_loop:
         clc
         adc #2
         sta zpPtr
-        bcc llr_loop
+        bcc handler_list_remove_loop
         inc zpPtr+1
-        jmp llr_loop
-llr_shift_done:
+        jmp handler_list_remove_loop
+handler_list_remove_shift_done:
         ldy #OBJ_LEN
         lda (zpThis),y
         sec
@@ -753,83 +753,83 @@ llr_shift_done:
         sbc #0
         sta (zpThis),y
         jmp return_this
-llr_range:
+handler_list_remove_range:
         jmp error_index_range
-llr_done:
+handler_list_remove_done:
         rts
 
 ; ---------------------------------------------------------------
 ; Boolean
-b_true_data:  .byte 1
-b_false_data: .byte 0
+boolean_true_data:  .byte 1
+boolean_false_data: .byte 0
 
-h_bool_true:
-        jsr devices_init
-        lda bool_true_obj
+handler_boolean_true:
+        jsr devices_initialize
+        lda boolean_true_object
         sta zpResult
-        lda bool_true_obj+1
+        lda boolean_true_object+1
         sta zpResult+1
         rts
-h_bool_false:
-        jsr devices_init
-        lda bool_false_obj
+handler_boolean_false:
+        jsr devices_initialize
+        lda boolean_false_object
         sta zpResult
-        lda bool_false_obj+1
+        lda boolean_false_object+1
         sta zpResult+1
         rts
-h_bool_tostring:
+handler_boolean_to_string:
         jsr span_get_this
         ldy #0
         lda (zpA),y
-        beq hbt_false
-        lda #<str_true
+        beq handler_boolean_to_string_false
+        lda #<string_true
         sta zpA
-        lda #>str_true
+        lda #>string_true
         sta zpA+1
         lda #4
         sta zpCount
         lda #0
         sta zpCount+1
         jmp make_string
-hbt_false:
-        lda #<str_false
+handler_boolean_to_string_false:
+        lda #<string_false
         sta zpA
-        lda #>str_false
+        lda #>string_false
         sta zpA+1
         lda #5
         sta zpCount
         lda #0
         sta zpCount+1
         jmp make_string
-str_true:  .byte "true"
-str_false: .byte "false"
+string_true:  .byte "true"
+string_false: .byte "false"
 
 ; ---------------------------------------------------------------
 ; Device base
-device_im:
-        .word txt_getname
+device_instance_methods:
+        .word text_get_name
         .byte 7
-        .word h_dev_getname
-        .word txt_getkind
+        .word handler_device_get_name
+        .word text_get_kind
         .byte 7
-        .word h_dev_getkind
-        .word txt_tostring
+        .word handler_device_get_kind
+        .word text_to_string
         .byte 8
-        .word h_dev_tostring
-        .word txt_getclass
+        .word handler_device_to_string
+        .word text_get_class
         .byte 8
-        .word h_getclass
+        .word handler_get_class
         .word 0
 
 device_class:
-        .word txt_device
+        .word text_device
         .byte 6, 0
         .word 0
-        .word device_im
+        .word device_instance_methods
         .word 0
         .word 0, 0, 0
 
-h_dev_getname:
+handler_device_get_name:
         jsr span_get_this
         ldy #0
         lda (zpA),y
@@ -848,7 +848,7 @@ h_dev_getname:
         sta zpA+1
         jmp make_string
 
-h_dev_getkind:
+handler_device_get_kind:
         jsr span_get_this
         ldy #4
         lda (zpA),y
@@ -867,8 +867,8 @@ h_dev_getkind:
         sta zpA+1
         jmp make_string
 
-h_dev_tostring:
-        jsr msg_clear
+handler_device_to_string:
+        jsr message_clear
         ldy #OBJ_CLASS
         lda (zpThis),y
         sta zpB
@@ -884,10 +884,10 @@ h_dev_tostring:
         ldy #CLS_NAMELEN
         lda (zpB),y
         sta zpD
-        jsr msg_add_mem
-        lda #<str_colon
-        ldx #>str_colon
-        jsr msg_add_z
+        jsr message_add_memory
+        lda #<string_colon
+        ldx #>string_colon
+        jsr message_add_zero_terminated
         jsr span_get_this
         ldy #0
         lda (zpA),y
@@ -902,693 +902,693 @@ h_dev_tostring:
         sta zpA
         lda zpC+1
         sta zpA+1
-        jsr msg_add_mem
-        lda #<msgbuf
+        jsr message_add_memory
+        lda #<message_buffer
         sta zpA
-        lda #>msgbuf
+        lda #>message_buffer
         sta zpA+1
-        lda msgp
+        lda message_pointer
         sta zpCount
         lda #0
         sta zpCount+1
         jmp make_string
-str_colon: .byte ": ", 0
+string_colon: .byte ": ", 0
 
 ; ---------------------------------------------------------------
 ; storage classes
 storagedevice_class:
-        .word txt_storagedevice
+        .word text_storage_device
         .byte 13, 0
         .word device_class
-        .word storagedevice_im
+        .word storage_device_instance_methods
         .word 0
         .word 0, 0, 0
 removablestorage_class:
-        .word txt_removablestorage
+        .word text_removable_storage
         .byte 16, 0
         .word storagedevice_class
-        .word removablestorage_im
+        .word removable_storage_instance_methods
         .word 0
         .word 0, 0, 0
 partition_class:
-        .word txt_partition
+        .word text_partition
         .byte 9, 0
         .word 0
-        .word partition_im
+        .word partition_instance_methods
         .word 0
         .word 0, 0, 0
 filesystem_class:
-        .word txt_filesystem
+        .word text_file_system
         .byte 10, 0
         .word 0
-        .word filesystem_im
+        .word filesystem_instance_methods
         .word 0
         .word 0, 0, 0
 commodorefilesystem_class:
-        .word txt_commodorefs
+        .word text_commodore_file_system
         .byte 19, 0
         .word filesystem_class
-        .word im_empty
+        .word instance_methods_empty
         .word 0
         .word 0, 0, 0
 folder_class:
-        .word txt_folder
+        .word text_folder
         .byte 6, 0
         .word 0
-        .word folder_im
+        .word folder_instance_methods
         .word 0
         .word 0, 0, 0
 file_class:
-        .word txt_file
+        .word text_file
         .byte 4, 0
         .word 0
-        .word file_im
-        .word file_sm
+        .word file_instance_methods
+        .word file_static_methods
         .word 0, 0, 0
 
-storagedevice_im:
-        .word txt_getremovable
+storage_device_instance_methods:
+        .word text_get_removable
         .byte 12
-        .word h_storage_getremovable
-        .word txt_getblocksize
+        .word handler_storage_get_removable
+        .word text_get_block_size
         .byte 12
-        .word h_storage_getblocksize
-        .word txt_readblock
+        .word handler_storage_get_block_size
+        .word text_read_block
         .byte 9
-        .word h_storage_readblock
-        .word txt_writeblock
+        .word handler_storage_read_block
+        .word text_write_block
         .byte 10
-        .word h_storage_writeblock
-        .word txt_getreader
+        .word handler_storage_write_block
+        .word text_get_reader
         .byte 9
-        .word h_no_disk
-        .word txt_getpartitions
+        .word handler_no_disk
+        .word text_get_partitions
         .byte 13
-        .word h_storage_getpartitions
-        .word txt_getfilesystem
+        .word handler_storage_get_partitions
+        .word text_get_file_system
         .byte 13
-        .word h_storage_getfilesystem
+        .word handler_storage_get_file_system
         .word 0
-removablestorage_im:
-        .word txt_eject
+removable_storage_instance_methods:
+        .word text_eject
         .byte 5
-        .word h_removable_eject
+        .word handler_removable_eject
         .word 0
-partition_im:
-        .word txt_getblocksize
+partition_instance_methods:
+        .word text_get_block_size
         .byte 12
-        .word h_storage_getblocksize
-        .word txt_readblock
+        .word handler_storage_get_block_size
+        .word text_read_block
         .byte 9
-        .word h_storage_readblock
-        .word txt_writeblock
+        .word handler_storage_read_block
+        .word text_write_block
         .byte 10
-        .word h_storage_writeblock
-        .word txt_getreader
+        .word handler_storage_write_block
+        .word text_get_reader
         .byte 9
-        .word h_no_disk
-        .word txt_getfilesystem
+        .word handler_no_disk
+        .word text_get_file_system
         .byte 13
-        .word h_storage_getfilesystem
-        .word txt_getclass
+        .word handler_storage_get_file_system
+        .word text_get_class
         .byte 8
-        .word h_getclass
+        .word handler_get_class
         .word 0
-filesystem_im:
-        .word txt_getreader
+filesystem_instance_methods:
+        .word text_get_reader
         .byte 9
-        .word h_no_disk
-        .word txt_getfiles
+        .word handler_no_disk
+        .word text_get_files
         .byte 8
-        .word h_empty_list
-        .word txt_getallfiles
+        .word handler_empty_list
+        .word text_get_all_files
         .byte 11
-        .word h_empty_list
-        .word txt_getfolders
+        .word handler_empty_list
+        .word text_get_folders
         .byte 10
-        .word h_empty_list
-        .word txt_getallfolders
+        .word handler_empty_list
+        .word text_get_all_folders
         .byte 13
-        .word h_empty_list
-        .word txt_tostring
+        .word handler_empty_list
+        .word text_to_string
         .byte 8
-        .word h_obj_class_tostring
-        .word txt_getclass
+        .word handler_object_class_to_string
+        .word text_get_class
         .byte 8
-        .word h_getclass
+        .word handler_get_class
         .word 0
-folder_im:
-        .word txt_getname
+folder_instance_methods:
+        .word text_get_name
         .byte 7
-        .word h_dev_getname
-        .word txt_getfiles
+        .word handler_device_get_name
+        .word text_get_files
         .byte 8
-        .word h_empty_list
-        .word txt_getallfiles
+        .word handler_empty_list
+        .word text_get_all_files
         .byte 11
-        .word h_empty_list
-        .word txt_getfolders
+        .word handler_empty_list
+        .word text_get_folders
         .byte 10
-        .word h_empty_list
-        .word txt_getallfolders
+        .word handler_empty_list
+        .word text_get_all_folders
         .byte 13
-        .word h_empty_list
-        .word txt_tostring
+        .word handler_empty_list
+        .word text_to_string
         .byte 8
-        .word h_obj_class_tostring
+        .word handler_object_class_to_string
         .word 0
-file_im:
-        .word txt_read
+file_instance_methods:
+        .word text_read
         .byte 4
-        .word h_no_disk
-        .word txt_write
+        .word handler_no_disk
+        .word text_write
         .byte 5
-        .word h_no_disk
-        .word txt_close
+        .word handler_no_disk
+        .word text_close
         .byte 5
         .word return_this
-        .word txt_lines
+        .word text_lines
         .byte 5
-        .word h_empty_list
-        .word txt_getreader
+        .word handler_empty_list
+        .word text_get_reader
         .byte 9
-        .word h_no_disk
-        .word txt_getwriter
+        .word handler_no_disk
+        .word text_get_writer
         .byte 9
-        .word h_no_disk
-        .word txt_tostring
+        .word handler_no_disk
+        .word text_to_string
         .byte 8
-        .word h_obj_class_tostring
+        .word handler_object_class_to_string
         .word 0
-file_sm:
-        .word txt_open
+file_static_methods:
+        .word text_open
         .byte 4
-        .word h_no_disk
+        .word handler_no_disk
         .word 0
 
-txt_storagedevice: .byte "StorageDevice"
-txt_removablestorage: .byte "RemovableStorage"
-txt_partition: .byte "Partition"
-txt_filesystem: .byte "FileSystem"
-txt_commodorefs: .byte "CommodoreFileSystem"
-txt_folder: .byte "Folder"
-txt_file: .byte "File"
-txt_getremovable: .byte "GetRemovable"
-txt_getblocksize: .byte "GetBlockSize"
-txt_readblock: .byte "ReadBlock"
-txt_writeblock: .byte "WriteBlock"
-txt_getreader: .byte "GetReader"
-txt_getpartitions: .byte "GetPartitions"
-txt_getfilesystem: .byte "GetFileSystem"
-txt_eject: .byte "Eject"
-txt_getfiles: .byte "GetFiles"
-txt_getallfiles: .byte "GetAllFiles"
-txt_getfolders: .byte "GetFolders"
-txt_getallfolders: .byte "GetAllFolders"
-txt_getname: .byte "GetName"
-txt_getkind: .byte "GetKind"
-txt_read: .byte "Read"
-txt_write: .byte "Write"
-txt_close: .byte "Close"
-txt_lines: .byte "Lines"
-txt_open: .byte "Open"
+text_storage_device: .byte "StorageDevice"
+text_removable_storage: .byte "RemovableStorage"
+text_partition: .byte "Partition"
+text_file_system: .byte "FileSystem"
+text_commodore_file_system: .byte "CommodoreFileSystem"
+text_folder: .byte "Folder"
+text_file: .byte "File"
+text_get_removable: .byte "GetRemovable"
+text_get_block_size: .byte "GetBlockSize"
+text_read_block: .byte "ReadBlock"
+text_write_block: .byte "WriteBlock"
+text_get_reader: .byte "GetReader"
+text_get_partitions: .byte "GetPartitions"
+text_get_file_system: .byte "GetFileSystem"
+text_eject: .byte "Eject"
+text_get_files: .byte "GetFiles"
+text_get_all_files: .byte "GetAllFiles"
+text_get_folders: .byte "GetFolders"
+text_get_all_folders: .byte "GetAllFolders"
+text_get_name: .byte "GetName"
+text_get_kind: .byte "GetKind"
+text_read: .byte "Read"
+text_write: .byte "Write"
+text_close: .byte "Close"
+text_lines: .byte "Lines"
+text_open: .byte "Open"
 
-str_nodisk: .byte "No disk in drive", 0
-h_no_disk:
-        lda #<str_nodisk
-        ldx #>str_nodisk
-        jmp error_msg
+string_no_disk: .byte "No disk in drive", 0
+handler_no_disk:
+        lda #<string_no_disk
+        ldx #>string_no_disk
+        jmp error_message
 
-h_obj_class_tostring:
-        jmp obj_class_name_string
+handler_object_class_to_string:
+        jmp object_class_name_string
 
-h_empty_list:
+handler_empty_list:
         lda #0
         sta zpE
         sta zpE+1
-        jmp make_objlist
+        jmp make_object_list
 
-h_storage_getremovable:
-        jsr devices_init
-        lda bool_true_obj
+handler_storage_get_removable:
+        jsr devices_initialize
+        lda boolean_true_object
         sta zpResult
-        lda bool_true_obj+1
+        lda boolean_true_object+1
         sta zpResult+1
         rts
 
-h_storage_getblocksize:
+handler_storage_get_block_size:
         lda #0
         sta zpE
         lda #1
         sta zpE+1
-        jmp int_result
+        jmp integer_result
 
-h_storage_readblock:
-        jsr arg0
+handler_storage_read_block:
+        jsr argument_zero
         bcc :+
-        jmp error_arg_missing
+        jmp error_argument_missing
 :
-        jmp h_no_disk
-h_storage_writeblock:
+        jmp handler_no_disk
+handler_storage_write_block:
         ldx #1
-        jsr arg_at
+        jsr argument_at
         bcs :+
-        jmp h_no_disk
+        jmp handler_no_disk
 :
-        jmp error_arg_missing
+        jmp error_argument_missing
 
-h_removable_eject:
+handler_removable_eject:
         jmp return_this
 
-h_storage_getpartitions:
-        jsr devices_init
-        lda #<parts_tab
+handler_storage_get_partitions:
+        jsr devices_initialize
+        lda #<partitions_table
         sta zpPtr
-        lda #>parts_tab
+        lda #>partitions_table
         sta zpPtr+1
         jmp build_list
 
-h_storage_getfilesystem:
-        jsr devices_init
-        lda dev_fs
+handler_storage_get_file_system:
+        jsr devices_initialize
+        lda device_file_system_object
         sta zpResult
-        lda dev_fs+1
+        lda device_file_system_object+1
         sta zpResult+1
         rts
 
 ; descriptors (name ptr, len, kind ptr, len)
-d_storage:
-        .word nm_drive8
+storage_device_descriptor:
+        .word name_drive8
         .byte 12, 0
-        .word nm_kind_storage
+        .word name_kind_storage
         .byte 7, 0
-d_graphics:
-        .word nm_vic
+graphics_device_descriptor:
+        .word name_vic
         .byte 6, 0
-        .word nm_kind_graphics
+        .word name_kind_graphics
         .byte 8, 0
-d_console:
-        .word nm_scr
+console_device_descriptor:
+        .word name_screen
         .byte 6, 0
-        .word nm_kind_console
+        .word name_kind_console
         .byte 7, 0
-d_keyboard:
-        .word nm_kbd
+keyboard_device_descriptor:
+        .word name_keyboard
         .byte 8, 0
-        .word nm_kind_keyboard
+        .word name_kind_keyboard
         .byte 8, 0
-d_clock:
-        .word nm_clock
+clock_device_descriptor:
+        .word name_clock
         .byte 5, 0
-        .word nm_kind_clock
+        .word name_kind_clock
         .byte 5, 0
-d_part:
+partition_descriptor:
         .byte 0,0,0,0,0,0,0,0
-d_fs:
+file_system_descriptor:
         .byte 0,0,0,0,0,0,0,0
-d_mode:
+display_mode_descriptor:
         .word 0, 320, 200, 16
-d_render:
+renderer_descriptor:
         .byte 0,0,0,0,0,0,0,0
-nm_drive8: .byte "Disk Drive 8"
-nm_vic:    .byte "VIC-II"
-nm_scr:    .byte "Screen"
-nm_kbd:    .byte "Keyboard"
-nm_clock:  .byte "Clock"
-nm_kind_storage:  .byte "storage"
-nm_kind_graphics: .byte "graphics"
-nm_kind_console:  .byte "console"
-nm_kind_keyboard: .byte "keyboard"
-nm_kind_clock:    .byte "clock"
+name_drive8: .byte "Disk Drive 8"
+name_vic:    .byte "VIC-II"
+name_screen:    .byte "Screen"
+name_keyboard:    .byte "Keyboard"
+name_clock:  .byte "Clock"
+name_kind_storage:  .byte "storage"
+name_kind_graphics: .byte "graphics"
+name_kind_console:  .byte "console"
+name_kind_keyboard: .byte "keyboard"
+name_kind_clock:    .byte "clock"
 
 ; ---------------------------------------------------------------
 ; graphics classes
 graphicsdevice_class:
-        .word txt_graphicsdevice
+        .word text_graphics_device
         .byte 14, 0
         .word device_class
-        .word graphicsdevice_im
+        .word graphics_device_instance_methods
         .word 0
         .word 0, 0, 0
 vic2graphicsdevice_class:
-        .word txt_vic2dev
+        .word text_vic2_device
         .byte 18, 0
         .word graphicsdevice_class
-        .word im_empty
+        .word instance_methods_empty
         .word 0
         .word 0, 0, 0
 displaymode_class:
-        .word txt_displaymode
+        .word text_display_mode
         .byte 11, 0
         .word 0
-        .word displaymode_im
+        .word display_mode_instance_methods
         .word 0
         .word 0, 0, 0
 renderer_class:
-        .word txt_renderer
+        .word text_renderer
         .byte 8, 0
         .word 0
-        .word renderer_im
+        .word renderer_instance_methods
         .word 0
         .word 0, 0, 0
 vic2renderer_class:
-        .word txt_vic2rend
+        .word text_vic2_renderer
         .byte 12, 0
         .word renderer_class
-        .word im_empty
+        .word instance_methods_empty
         .word 0
         .word 0, 0, 0
 consolerenderer_class:
-        .word txt_consolerend
+        .word text_console_renderer
         .byte 15, 0
         .word renderer_class
-        .word im_empty
+        .word instance_methods_empty
         .word 0
         .word 0, 0, 0
 
-graphicsdevice_im:
-        .word txt_setgraphicsmode
+graphics_device_instance_methods:
+        .word text_set_graphics_mode
         .byte 15
-        .word h_gfx_setgfxmode
-        .word txt_getmodes
+        .word handler_graphics_set_graphics_mode
+        .word text_get_modes
         .byte 8
-        .word h_gfx_getmodes
-        .word txt_setmode
+        .word handler_graphics_get_modes
+        .word text_set_mode
         .byte 7
-        .word h_gfx_setmode
-        .word txt_clear
+        .word handler_graphics_set_mode
+        .word text_clear
         .byte 5
-        .word h_gfx_clear
-        .word txt_setpixel
+        .word handler_graphics_clear
+        .word text_set_pixel
         .byte 8
-        .word h_setpixel_common
-        .word txt_getrenderer
+        .word handler_set_pixel_common
+        .word text_get_renderer
         .byte 11
-        .word h_gfx_getrenderer
+        .word handler_graphics_get_renderer
         .word 0
-displaymode_im:
-        .word txt_getindex
+display_mode_instance_methods:
+        .word text_get_index
         .byte 8
-        .word h_dm_getindex
-        .word txt_getwidth
+        .word handler_display_mode_get_index
+        .word text_get_width
         .byte 8
-        .word h_dm_getwidth
-        .word txt_getheight
+        .word handler_display_mode_get_width
+        .word text_get_height
         .byte 9
-        .word h_dm_getheight
-        .word txt_getcolorcount
+        .word handler_display_mode_get_height
+        .word text_get_color_count
         .byte 13
-        .word h_dm_getcolors
-        .word txt_tostring
+        .word handler_display_mode_get_colors
+        .word text_to_string
         .byte 8
-        .word h_dm_tostring
-        .word txt_getclass
+        .word handler_display_mode_to_string
+        .word text_get_class
         .byte 8
-        .word h_getclass
+        .word handler_get_class
         .word 0
-renderer_im:
-        .word txt_setpixel
+renderer_instance_methods:
+        .word text_set_pixel
         .byte 8
-        .word h_setpixel_common
-        .word txt_drawline
+        .word handler_set_pixel_common
+        .word text_draw_line
         .byte 8
-        .word h_drawline
-        .word txt_drawhline
+        .word handler_draw_line
+        .word text_draw_horizontal_line
         .byte 18
-        .word h_drawhline
-        .word txt_drawvline
+        .word handler_draw_horizontal_line
+        .word text_draw_vertical_line
         .byte 16
-        .word h_drawvline
-        .word txt_drawrect
+        .word handler_draw_vertical_line
+        .word text_draw_rectangle
         .byte 13
-        .word h_drawrect
-        .word txt_fillrect
+        .word handler_draw_rectangle
+        .word text_fill_rectangle
         .byte 13
-        .word h_fillrect
-        .word txt_drawimage
+        .word handler_fill_rectangle
+        .word text_draw_image
         .byte 9
         .word return_this
-        .word txt_tostring
+        .word text_to_string
         .byte 8
-        .word h_obj_class_tostring
-        .word txt_getclass
+        .word handler_object_class_to_string
+        .word text_get_class
         .byte 8
-        .word h_getclass
+        .word handler_get_class
         .word 0
 
-txt_graphicsdevice: .byte "GraphicsDevice"
-txt_vic2dev: .byte "Vic2GraphicsDevice"
-txt_displaymode: .byte "DisplayMode"
-txt_renderer: .byte "Renderer"
-txt_vic2rend: .byte "Vic2Renderer"
-txt_consolerend: .byte "ConsoleRenderer"
-txt_setgraphicsmode: .byte "SetGraphicsMode"
-txt_getmodes: .byte "GetModes"
-txt_setmode: .byte "SetMode"
-txt_clear: .byte "Clear"
-txt_setpixel: .byte "SetPixel"
-txt_getrenderer: .byte "GetRenderer"
-txt_getindex: .byte "GetIndex"
-txt_getwidth: .byte "GetWidth"
-txt_getheight: .byte "GetHeight"
-txt_getcolorcount: .byte "GetColorCount"
-txt_drawline: .byte "DrawLine"
-txt_drawhline: .byte "DrawHorizontalLine"
-txt_drawvline: .byte "DrawVerticalLine"
-txt_drawrect: .byte "DrawRectangle"
-txt_fillrect: .byte "FillRectangle"
-txt_drawimage: .byte "DrawImage"
-str_mode_text: .byte "320x200, 16 colors"
-str_mode_err1: .byte "Graphics mode ", 0
-str_mode_err2: .byte "x", 0
-str_mode_err3: .byte " with ", 0
-str_mode_err4: .byte " colors is not available", 0
+text_graphics_device: .byte "GraphicsDevice"
+text_vic2_device: .byte "Vic2GraphicsDevice"
+text_display_mode: .byte "DisplayMode"
+text_renderer: .byte "Renderer"
+text_vic2_renderer: .byte "Vic2Renderer"
+text_console_renderer: .byte "ConsoleRenderer"
+text_set_graphics_mode: .byte "SetGraphicsMode"
+text_get_modes: .byte "GetModes"
+text_set_mode: .byte "SetMode"
+text_clear: .byte "Clear"
+text_set_pixel: .byte "SetPixel"
+text_get_renderer: .byte "GetRenderer"
+text_get_index: .byte "GetIndex"
+text_get_width: .byte "GetWidth"
+text_get_height: .byte "GetHeight"
+text_get_color_count: .byte "GetColorCount"
+text_draw_line: .byte "DrawLine"
+text_draw_horizontal_line: .byte "DrawHorizontalLine"
+text_draw_vertical_line: .byte "DrawVerticalLine"
+text_draw_rectangle: .byte "DrawRectangle"
+text_fill_rectangle: .byte "FillRectangle"
+text_draw_image: .byte "DrawImage"
+string_mode_text: .byte "320x200, 16 colors"
+string_mode_error_1: .byte "Graphics mode ", 0
+string_mode_error_2: .byte "x", 0
+string_mode_error_3: .byte " with ", 0
+string_mode_error_4: .byte " colors is not available", 0
 
 ; ---------------------------------------------------------------
 ; network classes (C64 has no network hardware; methods still exist)
 networkdevice_class:
-        .word txt_networkdevice
+        .word text_network_device
         .byte 13, 0
         .word device_class
-        .word networkdevice_im
+        .word network_device_instance_methods
         .word 0
         .word 0, 0, 0
 network_class:
-        .word txt_network
+        .word text_network
         .byte 7, 0
         .word 0
-        .word network_im
+        .word network_instance_methods
         .word 0
         .word 0, 0, 0
 networkconnection_class:
-        .word txt_networkconn
+        .word text_network_connection
         .byte 17, 0
         .word 0
-        .word netconn_im
+        .word network_connection_instance_methods
         .word 0
         .word 0, 0, 0
 internetconnection_class:
-        .word txt_inetconn
+        .word text_internet_connection
         .byte 18, 0
         .word networkconnection_class
-        .word inetconn_im
+        .word internet_connection_instance_methods
         .word 0
         .word 0, 0, 0
 internetpacket_class:
-        .word txt_inetpacket
+        .word text_internet_packet
         .byte 14, 0
         .word 0
-        .word inetpacket_im
-        .word inetpacket_sm
+        .word internet_packet_instance_methods
+        .word internet_packet_static_methods
         .word 0, 0, 0
 tcppacket_class:
-        .word txt_tcppacket
+        .word text_tcp_packet
         .byte 9, 0
         .word internetpacket_class
-        .word tcppacket_im
-        .word tcppacket_sm
+        .word tcp_packet_instance_methods
+        .word tcp_packet_static_methods
         .word 0, 0, 0
 udppacket_class:
-        .word txt_udppacket
+        .word text_udp_packet
         .byte 9, 0
         .word internetpacket_class
-        .word udppacket_im
-        .word udppacket_sm
+        .word udp_packet_instance_methods
+        .word udp_packet_static_methods
         .word 0, 0, 0
 ipaddress_class:
-        .word txt_ipaddress
+        .word text_ip_address
         .byte 9, 0
         .word 0
-        .word ipaddress_im
-        .word ipaddress_sm
+        .word ip_address_instance_methods
+        .word ip_address_static_methods
         .word 0, 0, 0
 
-networkdevice_im:
-        .word txt_gethwaddr
+network_device_instance_methods:
+        .word text_get_hardware_address
         .byte 18
-        .word h_not_supported
-        .word txt_getnetworks
+        .word handler_not_supported
+        .word text_get_networks
         .byte 11
-        .word h_not_supported
-        .word txt_connect
+        .word handler_not_supported
+        .word text_connect
         .byte 7
-        .word h_not_supported
-        .word txt_enablepromisc
+        .word handler_not_supported
+        .word text_enable_promiscuous
         .byte 21
-        .word h_not_supported
-        .word txt_disablepromisc
+        .word handler_not_supported
+        .word text_disable_promiscuous
         .byte 22
-        .word h_not_supported
+        .word handler_not_supported
         .word 0
-network_im:
-        .word txt_getname
+network_instance_methods:
+        .word text_get_name
         .byte 7
-        .word h_no_disk
-        .word txt_getsignal
+        .word handler_no_disk
+        .word text_get_signal
         .byte 17
-        .word h_not_supported
-        .word txt_getvirtnet
+        .word handler_not_supported
+        .word text_get_virtual_network
         .byte 19
-        .word h_not_supported
-        .word txt_tostring
+        .word handler_not_supported
+        .word text_to_string
         .byte 8
-        .word h_obj_class_tostring
+        .word handler_object_class_to_string
         .word 0
-netconn_im:
-        .word txt_send
+network_connection_instance_methods:
+        .word text_send
         .byte 4
-        .word h_not_supported
-        .word txt_receive
+        .word handler_not_supported
+        .word text_receive
         .byte 7
-        .word h_not_supported
-        .word txt_close
+        .word handler_not_supported
+        .word text_close
         .byte 5
         .word return_this
-        .word txt_getinetconn
+        .word text_get_internet_connection
         .byte 21
-        .word h_not_supported
+        .word handler_not_supported
         .word 0
-inetconn_im:
-        .word txt_getip4
+internet_connection_instance_methods:
+        .word text_get_ip4
         .byte 13
-        .word h_not_supported
-        .word txt_getip6
+        .word handler_not_supported
+        .word text_get_ip6
         .byte 13
-        .word h_not_supported
-        .word txt_getgw4
+        .word handler_not_supported
+        .word text_get_gateway4
         .byte 18
-        .word h_not_supported
-        .word txt_getgw6
+        .word handler_not_supported
+        .word text_get_gateway6
         .byte 18
-        .word h_not_supported
-        .word txt_send
+        .word handler_not_supported
+        .word text_send
         .byte 4
-        .word h_not_supported
-        .word txt_receive
+        .word handler_not_supported
+        .word text_receive
         .byte 7
-        .word h_not_supported
-        .word txt_getaddress
+        .word handler_not_supported
+        .word text_get_address
         .byte 10
-        .word h_not_supported
+        .word handler_not_supported
         .word 0
-inetpacket_im:
-        .word txt_getsrc
+internet_packet_instance_methods:
+        .word text_get_source
         .byte 16
-        .word h_not_supported
-        .word txt_getdst
+        .word handler_not_supported
+        .word text_get_destination
         .byte 21
-        .word h_not_supported
-        .word txt_getdata
+        .word handler_not_supported
+        .word text_get_data
         .byte 7
-        .word h_not_supported
+        .word handler_not_supported
         .word 0
-inetpacket_sm:
-        .word txt_create
+internet_packet_static_methods:
+        .word text_create
         .byte 6
-        .word h_not_supported
+        .word handler_not_supported
         .word 0
-tcppacket_im:
-        .word txt_getsport
+tcp_packet_instance_methods:
+        .word text_get_source_port
         .byte 13
-        .word h_not_supported
-        .word txt_getdport
+        .word handler_not_supported
+        .word text_get_destination_port
         .byte 18
-        .word h_not_supported
+        .word handler_not_supported
         .word 0
-tcppacket_sm:
-        .word txt_create
+tcp_packet_static_methods:
+        .word text_create
         .byte 6
-        .word h_not_supported
+        .word handler_not_supported
         .word 0
-udppacket_im:
-        .word txt_getsport
+udp_packet_instance_methods:
+        .word text_get_source_port
         .byte 12
-        .word h_not_supported
-        .word txt_getdport
+        .word handler_not_supported
+        .word text_get_destination_port
         .byte 15
-        .word h_not_supported
+        .word handler_not_supported
         .word 0
-udppacket_sm:
-        .word txt_create
+udp_packet_static_methods:
+        .word text_create
         .byte 6
-        .word h_not_supported
+        .word handler_not_supported
         .word 0
-ipaddress_im:
-        .word txt_tostring
+ip_address_instance_methods:
+        .word text_to_string
         .byte 8
-        .word h_not_supported
-        .word txt_getbytes
+        .word handler_not_supported
+        .word text_get_bytes
         .byte 8
-        .word h_not_supported
-        .word txt_getclass
+        .word handler_not_supported
+        .word text_get_class
         .byte 8
-        .word h_getclass
+        .word handler_get_class
         .word 0
-ipaddress_sm:
-        .word txt_create
+ip_address_static_methods:
+        .word text_create
         .byte 6
-        .word h_not_supported
+        .word handler_not_supported
         .word 0
 
-txt_networkdevice: .byte "NetworkDevice"
-txt_network: .byte "Network"
-txt_networkconn: .byte "NetworkConnection"
-txt_inetconn: .byte "InternetConnection"
-txt_inetpacket: .byte "InternetPacket"
-txt_tcppacket: .byte "TcpPacket"
-txt_udppacket: .byte "UdpPacket"
-txt_ipaddress: .byte "IPAddress"
-txt_gethwaddr: .byte "GetHardwareAddress"
-txt_getnetworks: .byte "GetNetworks"
-txt_connect: .byte "Connect"
-txt_enablepromisc: .byte "EnablePromiscuousMode"
-txt_disablepromisc: .byte "DisablePromiscuousMode"
-txt_getsignal: .byte "GetSignalStrength"
-txt_getvirtnet: .byte "GetVirtualNetworkId"
-txt_send: .byte "Send"
-txt_receive: .byte "Receive"
-txt_getinetconn: .byte "GetInternetConnection"
-txt_getip4: .byte "GetIPAddress4"
-txt_getip6: .byte "GetIPAddress6"
-txt_getgw4: .byte "GetGatewayAddress4"
-txt_getgw6: .byte "GetGatewayAddress6"
-txt_getaddress: .byte "GetAddress"
-txt_getsrc: .byte "GetSourceAddress"
-txt_getdst: .byte "GetDestinationAddress"
-txt_getdata: .byte "GetData"
-txt_getsport: .byte "GetSourcePort"
-txt_getdport: .byte "GetDestinationPort"
-txt_getbytes: .byte "GetBytes"
-str_notsup: .byte "Not supported on this platform", 0
-h_not_supported:
-        lda #<str_notsup
-        ldx #>str_notsup
-        jmp error_msg
+text_network_device: .byte "NetworkDevice"
+text_network: .byte "Network"
+text_network_connection: .byte "NetworkConnection"
+text_internet_connection: .byte "InternetConnection"
+text_internet_packet: .byte "InternetPacket"
+text_tcp_packet: .byte "TcpPacket"
+text_udp_packet: .byte "UdpPacket"
+text_ip_address: .byte "IPAddress"
+text_get_hardware_address: .byte "GetHardwareAddress"
+text_get_networks: .byte "GetNetworks"
+text_connect: .byte "Connect"
+text_enable_promiscuous: .byte "EnablePromiscuousMode"
+text_disable_promiscuous: .byte "DisablePromiscuousMode"
+text_get_signal: .byte "GetSignalStrength"
+text_get_virtual_network: .byte "GetVirtualNetworkId"
+text_send: .byte "Send"
+text_receive: .byte "Receive"
+text_get_internet_connection: .byte "GetInternetConnection"
+text_get_ip4: .byte "GetIPAddress4"
+text_get_ip6: .byte "GetIPAddress6"
+text_get_gateway4: .byte "GetGatewayAddress4"
+text_get_gateway6: .byte "GetGatewayAddress6"
+text_get_address: .byte "GetAddress"
+text_get_source: .byte "GetSourceAddress"
+text_get_destination: .byte "GetDestinationAddress"
+text_get_data: .byte "GetData"
+text_get_source_port: .byte "GetSourcePort"
+text_get_destination_port: .byte "GetDestinationPort"
+text_get_bytes: .byte "GetBytes"
+string_not_supported: .byte "Not supported on this platform", 0
+handler_not_supported:
+        lda #<string_not_supported
+        ldx #>string_not_supported
+        jmp error_message
 
 ; ---------------------------------------------------------------
 ; graphics implementation
 .segment "EXTRA2"
-enable_gfx:
+enable_graphics:
         lda $dd00
         ora #$03
         sta $dd00
@@ -1599,16 +1599,16 @@ enable_gfx:
         sta $d018
         rts
 
-h_gfx_setgfxmode:
-        jsr enable_gfx
+handler_graphics_set_graphics_mode:
+        jsr enable_graphics
         jmp return_this
 
-h_gfx_clear:
-        jsr int_arg
+handler_graphics_clear:
+        jsr integer_argument
         bcc :+
         rts
 :
-        jsr enable_gfx
+        jsr enable_graphics
         lda zpF
         and #$0f
         sta D0
@@ -1626,7 +1626,7 @@ h_gfx_clear:
         sta zpCount
         lda #$1f
         sta zpCount+1
-gc_bm:
+graphics_clear_bitmap:
         ldy #0
         lda #0
         sta (zpPtr),y
@@ -1634,7 +1634,7 @@ gc_bm:
         COUNT_DEC
         lda zpCount
         ora zpCount+1
-        bne gc_bm
+        bne graphics_clear_bitmap
         lda #<$0400
         sta zpPtr
         lda #>$0400
@@ -1643,7 +1643,7 @@ gc_bm:
         sta zpCount
         lda #$03
         sta zpCount+1
-gc_sc:
+graphics_clear_screen:
         ldy #0
         lda D1
         sta (zpPtr),y
@@ -1651,52 +1651,52 @@ gc_sc:
         COUNT_DEC
         lda zpCount
         ora zpCount+1
-        bne gc_sc
+        bne graphics_clear_screen
         jmp return_this
 
-h_gfx_getmodes:
-        jsr devices_init
-        lda #<modes_tab
+handler_graphics_get_modes:
+        jsr devices_initialize
+        lda #<modes_table
         sta zpPtr
-        lda #>modes_tab
+        lda #>modes_table
         sta zpPtr+1
         jmp build_list
 
-h_gfx_setmode:
+handler_graphics_set_mode:
         ldx #0
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp gsm_missing
+        jmp handler_graphics_set_mode_missing
         :
-        jsr int_conv
+        jsr integer_convert
         bcc :+
-        jmp gsm_done
+        jmp handler_graphics_set_mode_done
         :
         lda zpF
         sta D0
         lda zpF+1
         sta D0H
         ldx #1
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp gsm_missing
+        jmp handler_graphics_set_mode_missing
         :
-        jsr int_conv
+        jsr integer_convert
         bcc :+
-        jmp gsm_done
+        jmp handler_graphics_set_mode_done
         :
         lda zpF
         sta D1
         lda zpF+1
         sta D1H
         ldx #2
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp gsm_missing
+        jmp handler_graphics_set_mode_missing
         :
-        jsr int_conv
+        jsr integer_convert
         bcc :+
-        jmp gsm_done
+        jmp handler_graphics_set_mode_done
         :
         lda zpF
         sta D2
@@ -1705,98 +1705,98 @@ h_gfx_setmode:
         ; match 320, 200, 16
         lda D0
         cmp #$40
-        bne gsm_bad
+        bne handler_graphics_set_mode_bad
         lda D0H
         cmp #$01
-        bne gsm_bad
+        bne handler_graphics_set_mode_bad
         lda D1
         cmp #$c8
-        bne gsm_bad
+        bne handler_graphics_set_mode_bad
         lda D1H
-        bne gsm_bad
+        bne handler_graphics_set_mode_bad
         lda D2
         cmp #16
-        bne gsm_bad
+        bne handler_graphics_set_mode_bad
         lda D2H
-        bne gsm_bad
-        jsr enable_gfx
+        bne handler_graphics_set_mode_bad
+        jsr enable_graphics
         jmp return_this
-gsm_bad:
-        jsr msg_clear
-        lda #<str_mode_err1
-        ldx #>str_mode_err1
-        jsr msg_add_z
+handler_graphics_set_mode_bad:
+        jsr message_clear
+        lda #<string_mode_error_1
+        ldx #>string_mode_error_1
+        jsr message_add_zero_terminated
         lda D0
         sta zpA
         lda D0H
         sta zpA+1
-        jsr int16_to_decimal
+        jsr integer16_to_decimal
         lda zpCount
         sta zpD
-        jsr msg_add_mem
-        lda #<str_mode_err2
-        ldx #>str_mode_err2
-        jsr msg_add_z
+        jsr message_add_memory
+        lda #<string_mode_error_2
+        ldx #>string_mode_error_2
+        jsr message_add_zero_terminated
         lda D1
         sta zpA
         lda D1H
         sta zpA+1
-        jsr int16_to_decimal
+        jsr integer16_to_decimal
         lda zpCount
         sta zpD
-        jsr msg_add_mem
-        lda #<str_mode_err3
-        ldx #>str_mode_err3
-        jsr msg_add_z
+        jsr message_add_memory
+        lda #<string_mode_error_3
+        ldx #>string_mode_error_3
+        jsr message_add_zero_terminated
         lda D2
         sta zpA
         lda D2H
         sta zpA+1
-        jsr int16_to_decimal
+        jsr integer16_to_decimal
         lda zpCount
         sta zpD
-        jsr msg_add_mem
-        lda #<str_mode_err4
-        ldx #>str_mode_err4
-        jsr msg_add_z
-        jmp msg_finish
-gsm_missing:
-        jmp error_arg_missing
-gsm_done:
+        jsr message_add_memory
+        lda #<string_mode_error_4
+        ldx #>string_mode_error_4
+        jsr message_add_zero_terminated
+        jmp message_finish
+handler_graphics_set_mode_missing:
+        jmp error_argument_missing
+handler_graphics_set_mode_done:
         rts
 
-h_gfx_getrenderer:
-        jsr devices_init
-        lda dev_render
+handler_graphics_get_renderer:
+        jsr devices_initialize
+        lda device_renderer_object
         sta zpResult
-        lda dev_render+1
+        lda device_renderer_object+1
         sta zpResult+1
         rts
 
 ; DisplayMode getters: data words at offsets 0,2,4,6
-h_dm_getindex:
+handler_display_mode_get_index:
         lda #0
         sta zpF
         sta zpF+1
-        jmp dm_value
-h_dm_getwidth:
+        jmp display_mode_value
+handler_display_mode_get_width:
         lda #2
         sta zpF
         lda #0
         sta zpF+1
-        jmp dm_value
-h_dm_getheight:
+        jmp display_mode_value
+handler_display_mode_get_height:
         lda #4
         sta zpF
         lda #0
         sta zpF+1
-        jmp dm_value
-h_dm_getcolors:
+        jmp display_mode_value
+handler_display_mode_get_colors:
         lda #6
         sta zpF
         lda #0
         sta zpF+1
-dm_value:
+display_mode_value:
         jsr span_get_this
         ldy zpF
         lda (zpA),y
@@ -1804,11 +1804,11 @@ dm_value:
         iny
         lda (zpA),y
         sta zpE+1
-        jmp int_result
-h_dm_tostring:
-        lda #<str_mode_text
+        jmp integer_result
+handler_display_mode_to_string:
+        lda #<string_mode_text
         sta zpA
-        lda #>str_mode_text
+        lda #>string_mode_text
         sta zpA+1
         lda #18
         sta zpCount
@@ -1898,153 +1898,153 @@ plot_pixel:
         lda PX
         and #$07
         tax
-        lda bitmask,x
+        lda pixel_bit_mask,x
         sta D6
         ldy #0
         lda (zpPtr),y
         ora D6
         sta (zpPtr),y
         rts
-bitmask: .byte $80, $40, $20, $10, $08, $04, $02, $01
+pixel_bit_mask: .byte $80, $40, $20, $10, $08, $04, $02, $01
 
 ; Check x in A/D? helpers for coords
 ; out_of_range helper
-h_oob:
+handler_out_of_bounds:
         jmp error_index_range
 
 ; SetPixel(x, y, color)
-h_setpixel_common:
+handler_set_pixel_common:
         ldx #0
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp sp_missing
+        jmp handler_set_pixel_missing
         :
-        jsr int_conv
+        jsr integer_convert
         bcc :+
-        jmp sp_done
+        jmp handler_set_pixel_done
         :
         lda zpF
         sta PX
         lda zpF+1
         sta PXH
         ldx #1
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp sp_missing
+        jmp handler_set_pixel_missing
         :
-        jsr int_conv
+        jsr integer_convert
         bcc :+
-        jmp sp_done
+        jmp handler_set_pixel_done
         :
         lda zpF
         sta PY
         lda zpF+1
         sta PYH
         ldx #2
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp sp_missing
+        jmp handler_set_pixel_missing
         :
-        jsr int_conv
+        jsr integer_convert
         bcc :+
-        jmp sp_done
+        jmp handler_set_pixel_done
         :
         lda zpF
         and #$0f
         sta PC
-        jsr check_xy
+        jsr check_coordinates
         bcc :+
-        jmp h_oob
+        jmp handler_out_of_bounds
         :
         jsr plot_pixel
         jmp return_this
-sp_missing:
-        jmp error_arg_missing
-sp_done:
+handler_set_pixel_missing:
+        jmp error_argument_missing
+handler_set_pixel_done:
         rts
 
 ; carry set when PX/PY outside 320x200
-check_xy:
+check_coordinates:
         lda PXH
-        bmi cxy_bad
+        bmi check_coordinates_bad
         cmp #1
-        bcc cxy_xok
-        bne cxy_bad
+        bcc check_coordinates_x_ok
+        bne check_coordinates_bad
         lda PX
         cmp #$40
-        bcs cxy_bad
-cxy_xok:
+        bcs check_coordinates_bad
+check_coordinates_x_ok:
         lda PYH
-        bne cxy_bad
+        bne check_coordinates_bad
         lda PY
         cmp #200
-        bcs cxy_bad
+        bcs check_coordinates_bad
         clc
         rts
-cxy_bad:
+check_coordinates_bad:
         sec
         rts
 
 ; DrawHorizontalLine(x,y,len,color)
-h_drawhline:
+handler_draw_horizontal_line:
         ldx #0
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp dh_missing
+        jmp draw_horizontal_line_missing
         :
-        jsr int_conv
+        jsr integer_convert
         bcc :+
-        jmp dh_done
+        jmp draw_horizontal_line_done
         :
         lda zpF
         sta PX
         lda zpF+1
         sta PXH
         ldx #1
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp dh_missing
+        jmp draw_horizontal_line_missing
         :
-        jsr int_conv
+        jsr integer_convert
         bcc :+
-        jmp dh_done
+        jmp draw_horizontal_line_done
         :
         lda zpF
         sta PY
         lda zpF+1
         sta PYH
         ldx #2
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp dh_missing
+        jmp draw_horizontal_line_missing
         :
-        jsr int_conv
+        jsr integer_convert
         bcc :+
-        jmp dh_done
+        jmp draw_horizontal_line_done
         :
         lda zpF
         sta PLEN
         lda zpF+1
         sta PLENH
         ldx #3
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp dh_missing
+        jmp draw_horizontal_line_missing
         :
-        jsr int_conv
+        jsr integer_convert
         bcc :+
-        jmp dh_done
+        jmp draw_horizontal_line_done
         :
         lda zpF
         and #$0f
         sta PC
-        jsr check_xy
+        jsr check_coordinates
         bcc :+
-        jmp h_oob
+        jmp handler_out_of_bounds
         :
         lda PLENH
         bpl :+
-        jmp h_oob
+        jmp handler_out_of_bounds
         :
         lda PX
         clc
@@ -2055,31 +2055,31 @@ h_drawhline:
         sta D0H
         lda D0H
         bpl :+
-        jmp h_oob
+        jmp handler_out_of_bounds
         :
         cmp #1
-        bcc dh_ok
+        bcc draw_horizontal_line_ok
         beq :+
-        jmp h_oob
+        jmp handler_out_of_bounds
         :
         lda D0
         cmp #$40
         bcc :+
-        jmp h_oob
+        jmp handler_out_of_bounds
         :
-dh_ok:
-        jsr draw_hline_raw
+draw_horizontal_line_ok:
+        jsr draw_horizontal_line_raw
         jmp return_this
-dh_missing:
-        jmp error_arg_missing
-dh_done:
+draw_horizontal_line_missing:
+        jmp error_argument_missing
+draw_horizontal_line_done:
         rts
 
-draw_hline_raw:
+draw_horizontal_line_raw:
         lda PLEN
         ora PLENH
-        beq dhl_done
-dhl_loop:
+        beq draw_horizontal_line_raw_done
+draw_horizontal_line_raw_loop:
         jsr plot_pixel
         inc PX
         bne :+
@@ -2092,69 +2092,69 @@ dhl_loop:
         dec PLEN
         lda PLEN
         ora PLENH
-        bne dhl_loop
-dhl_done:
+        bne draw_horizontal_line_raw_loop
+draw_horizontal_line_raw_done:
         rts
 
-h_drawvline:
+handler_draw_vertical_line:
         ldx #0
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp dv_missing
+        jmp draw_vertical_line_missing
         :
-        jsr int_conv
+        jsr integer_convert
         bcc :+
-        jmp dv_done
+        jmp draw_vertical_line_done
         :
         lda zpF
         sta PX
         lda zpF+1
         sta PXH
         ldx #1
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp dv_missing
+        jmp draw_vertical_line_missing
         :
-        jsr int_conv
+        jsr integer_convert
         bcc :+
-        jmp dv_done
+        jmp draw_vertical_line_done
         :
         lda zpF
         sta PY
         lda zpF+1
         sta PYH
         ldx #2
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp dv_missing
+        jmp draw_vertical_line_missing
         :
-        jsr int_conv
+        jsr integer_convert
         bcc :+
-        jmp dv_done
+        jmp draw_vertical_line_done
         :
         lda zpF
         sta PLEN
         lda zpF+1
         sta PLENH
         ldx #3
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp dv_missing
+        jmp draw_vertical_line_missing
         :
-        jsr int_conv
+        jsr integer_convert
         bcc :+
-        jmp dv_done
+        jmp draw_vertical_line_done
         :
         lda zpF
         and #$0f
         sta PC
-        jsr check_xy
+        jsr check_coordinates
         bcc :+
-        jmp h_oob
+        jmp handler_out_of_bounds
         :
         lda PLENH
         bpl :+
-        jmp h_oob
+        jmp handler_out_of_bounds
         :
         lda PY
         clc
@@ -2164,26 +2164,26 @@ h_drawvline:
         adc PLENH
         sta D0H
         beq :+
-        jmp h_oob
+        jmp handler_out_of_bounds
         :
         lda D0
         cmp #200
         bcc :+
-        jmp h_oob
+        jmp handler_out_of_bounds
         :
-dv_ok:
-        jsr draw_vline_raw
+draw_vertical_line_ok:
+        jsr draw_vertical_line_raw
         jmp return_this
-dv_missing:
-        jmp error_arg_missing
-dv_done:
+draw_vertical_line_missing:
+        jmp error_argument_missing
+draw_vertical_line_done:
         rts
 
-draw_vline_raw:
+draw_vertical_line_raw:
         lda PLEN
         ora PLENH
-        beq dvl_done
-dvl_loop:
+        beq draw_vertical_line_raw_done
+draw_vertical_line_raw_loop:
         jsr plot_pixel
         inc PY
         bne :+
@@ -2196,19 +2196,19 @@ dvl_loop:
         dec PLEN
         lda PLEN
         ora PLENH
-        bne dvl_loop
-dvl_done:
+        bne draw_vertical_line_raw_loop
+draw_vertical_line_raw_done:
         rts
 
 ; DrawRectangle(x,y,w,h,color)
-h_drawrect:
-        jsr rect_args
+handler_draw_rectangle:
+        jsr rectangle_arguments
         bcc :+
-        jmp dr_done
+        jmp handler_draw_rectangle_done
         :
-        jsr check_rect
+        jsr check_rectangle
         bcc :+
-        jmp h_oob
+        jmp handler_out_of_bounds
         :
         ; top
         lda D0
@@ -2223,7 +2223,7 @@ h_drawrect:
         sta PLEN
         lda D2H
         sta PLENH
-        jsr draw_hline_raw
+        jsr draw_horizontal_line_raw
         ; bottom
         lda D0
         sta PX
@@ -2245,7 +2245,7 @@ h_drawrect:
         sta PLEN
         lda D2H
         sta PLENH
-        jsr draw_hline_raw
+        jsr draw_horizontal_line_raw
         ; left
         lda D0
         sta PX
@@ -2259,7 +2259,7 @@ h_drawrect:
         sta PLEN
         lda D3H
         sta PLENH
-        jsr draw_vline_raw
+        jsr draw_vertical_line_raw
         ; right
         lda D0
         clc
@@ -2281,22 +2281,22 @@ h_drawrect:
         sta PLEN
         lda D3H
         sta PLENH
-        jsr draw_vline_raw
+        jsr draw_vertical_line_raw
         jmp return_this
-dr_done:
+handler_draw_rectangle_done:
         rts
 
 ; FillRectangle(x,y,w,h,color)
-h_fillrect:
-        jsr rect_args
+handler_fill_rectangle:
+        jsr rectangle_arguments
         bcc :+
-        jmp fr_done
+        jmp handler_fill_rectangle_done
         :
-        jsr check_rect
+        jsr check_rectangle
         bcc :+
-        jmp h_oob
+        jmp handler_out_of_bounds
         :
-fr_row:
+handler_fill_rectangle_row:
         lda D0
         sta PX
         lda D0H
@@ -2309,7 +2309,7 @@ fr_row:
         sta PLEN
         lda D2H
         sta PLENH
-        jsr draw_hline_raw
+        jsr draw_horizontal_line_raw
         inc D1
         bne :+
         inc D1H
@@ -2321,91 +2321,91 @@ fr_row:
         dec D3
         lda D3
         ora D3H
-        bne fr_row
+        bne handler_fill_rectangle_row
         jmp return_this
-fr_done:
+handler_fill_rectangle_done:
         rts
 
 ; args x,y,w,h,color -> D0=x,D1=y,D2=w,D3=h,PC=color; carry set on missing
-rect_args:
+rectangle_arguments:
         ldx #0
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp ra_missing
+        jmp rectangle_arguments_missing
         :
-        jsr int_conv
-        bcs ra_err
+        jsr integer_convert
+        bcs rectangle_arguments_error
         lda zpF
         sta D0
         lda zpF+1
         sta D0H
         ldx #1
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp ra_missing
+        jmp rectangle_arguments_missing
         :
-        jsr int_conv
-        bcs ra_err
+        jsr integer_convert
+        bcs rectangle_arguments_error
         lda zpF
         sta D1
         lda zpF+1
         sta D1H
         ldx #2
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp ra_missing
+        jmp rectangle_arguments_missing
         :
-        jsr int_conv
-        bcs ra_err
+        jsr integer_convert
+        bcs rectangle_arguments_error
         lda zpF
         sta D2
         lda zpF+1
         sta D2H
         ldx #3
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp ra_missing
+        jmp rectangle_arguments_missing
         :
-        jsr int_conv
-        bcs ra_err
+        jsr integer_convert
+        bcs rectangle_arguments_error
         lda zpF
         sta D3
         lda zpF+1
         sta D3H
         ldx #4
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp ra_missing
+        jmp rectangle_arguments_missing
         :
-        jsr int_conv
-        bcs ra_err
+        jsr integer_convert
+        bcs rectangle_arguments_error
         lda zpF
         and #$0f
         sta PC
         clc
         rts
-ra_missing:
-        jmp error_arg_missing
-ra_err:
+rectangle_arguments_missing:
+        jmp error_argument_missing
+rectangle_arguments_error:
         sec
         rts
 
 ; carry set when rectangle invalid
-check_rect:
+check_rectangle:
         lda D0H
-        bmi cr_bad
+        bmi check_rectangle_bad
         lda D1H
-        bmi cr_bad
+        bmi check_rectangle_bad
         lda D2H
-        bmi cr_bad
+        bmi check_rectangle_bad
         lda D3H
-        bmi cr_bad
+        bmi check_rectangle_bad
         lda D2
         ora D2H
-        beq cr_bad
+        beq check_rectangle_bad
         lda D3
         ora D3H
-        beq cr_bad
+        beq check_rectangle_bad
         ; x+w <= 320
         lda D0
         clc
@@ -2415,13 +2415,13 @@ check_rect:
         adc D2H
         sta zpC+1
         lda zpC+1
-        bmi cr_bad
+        bmi check_rectangle_bad
         cmp #1
         bcc :+
-        bne cr_bad
+        bne check_rectangle_bad
         lda zpC
         cmp #$40
-        bcs cr_bad
+        bcs check_rectangle_bad
 :
         ; y+h <= 200
         lda D1
@@ -2431,85 +2431,85 @@ check_rect:
         lda D1H
         adc D3H
         sta zpC+1
-        bne cr_bad
+        bne check_rectangle_bad
         lda zpC
         cmp #200
-        bcs cr_bad
+        bcs check_rectangle_bad
         clc
         rts
-cr_bad:
+check_rectangle_bad:
         sec
         rts
 
 ; DrawLine(x1,y1,x2,y2,color)
-h_drawline:
+handler_draw_line:
         ldx #0
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp dl_missing
+        jmp draw_line_missing
         :
-        jsr int_conv
+        jsr integer_convert
         bcc :+
-        jmp dl_done
+        jmp draw_line_done
         :
         lda zpF
         sta PX
         lda zpF+1
         sta PXH
         ldx #1
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp dl_missing
+        jmp draw_line_missing
         :
-        jsr int_conv
+        jsr integer_convert
         bcc :+
-        jmp dl_done
+        jmp draw_line_done
         :
         lda zpF
         sta PY
         lda zpF+1
         sta PYH
         ldx #2
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp dl_missing
+        jmp draw_line_missing
         :
-        jsr int_conv
+        jsr integer_convert
         bcc :+
-        jmp dl_done
+        jmp draw_line_done
         :
         lda zpF
         sta DLX2
         lda zpF+1
         sta DLX2H
         ldx #3
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp dl_missing
+        jmp draw_line_missing
         :
-        jsr int_conv
+        jsr integer_convert
         bcc :+
-        jmp dl_done
+        jmp draw_line_done
         :
         lda zpF
         sta DLY2
         lda zpF+1
         sta DLY2H
         ldx #4
-        jsr arg_at
+        jsr argument_at
         bcc :+
-        jmp dl_missing
+        jmp draw_line_missing
         :
-        jsr int_conv
+        jsr integer_convert
         bcc :+
-        jmp dl_done
+        jmp draw_line_done
         :
         lda zpF
         and #$0f
         sta PC
-        jsr check_xy
+        jsr check_coordinates
         bcc :+
-        jmp h_oob
+        jmp handler_out_of_bounds
         :
         lda DLX2
         sta PX
@@ -2519,21 +2519,21 @@ h_drawline:
         sta PY
         lda DLY2H
         sta PYH
-        jsr check_xy
+        jsr check_coordinates
         bcc :+
-        jmp h_oob
+        jmp handler_out_of_bounds
         :
         ; restore start
         ldx #0
-        jsr arg_at
-        jsr int_conv
+        jsr argument_at
+        jsr integer_convert
         lda zpF
         sta PX
         lda zpF+1
         sta PXH
         ldx #1
-        jsr arg_at
-        jsr int_conv
+        jsr argument_at
+        jsr integer_convert
         lda zpF
         sta PY
         lda zpF+1
@@ -2546,7 +2546,7 @@ h_drawline:
         lda DLX2H
         sbc PXH
         sta DDXH
-        bpl dl_dxpos
+        bpl draw_line_delta_x_positive
         ; negate
         sec
         lda #0
@@ -2558,13 +2558,13 @@ h_drawline:
         lda #$ff
         sta DSX
         sta DSXH
-        jmp dl_dy
-dl_dxpos:
+        jmp draw_line_delta_y
+draw_line_delta_x_positive:
         lda #1
         sta DSX
         lda #0
         sta DSXH
-dl_dy:
+draw_line_delta_y:
         ; dy = -abs(y2-y1) in DDY
         lda DLY2
         sec
@@ -2573,7 +2573,7 @@ dl_dy:
         lda DLY2H
         sbc PYH
         sta DDYH
-        bpl dl_dypos
+        bpl draw_line_delta_y_positive
         ; y2<y1 -> negate to abs, sy=-1
         sec
         lda #0
@@ -2585,13 +2585,13 @@ dl_dy:
         lda #$ff
         sta DSY
         sta DSYH
-        jmp dl_dyneg
-dl_dypos:
+        jmp draw_line_delta_y_negative
+draw_line_delta_y_positive:
         lda #1
         sta DSY
         lda #0
         sta DSYH
-dl_dyneg:
+draw_line_delta_y_negative:
         ; DDY = -abs
         sec
         lda #0
@@ -2608,23 +2608,23 @@ dl_dyneg:
         lda DDXH
         adc DDYH
         sta DERRH
-dl_loop:
+draw_line_loop:
         jsr plot_pixel
         ; compare PX==DLX2 && PY==DLY2
         lda PX
         cmp DLX2
-        bne dl_step
+        bne draw_line_step
         lda PXH
         cmp DLX2H
-        bne dl_step
+        bne draw_line_step
         lda PY
         cmp DLY2
-        bne dl_step
+        bne draw_line_step
         lda PYH
         cmp DLY2H
-        bne dl_step
+        bne draw_line_step
         jmp return_this
-dl_step:
+draw_line_step:
         lda DERR
         asl
         sta DE2
@@ -2637,7 +2637,7 @@ dl_step:
         sbc DDY
         lda DE2H
         sbc DDYH
-        bmi dl_noy
+        bmi draw_line_no_y_step
         ; err += dy
         lda DERR
         clc
@@ -2654,21 +2654,21 @@ dl_step:
         lda PXH
         adc DSXH
         sta PXH
-dl_noy:
+draw_line_no_y_step:
         ; if e2 <= dx (signed): DE2 - DDX <= 0 => DE2 - DDX has sign or zero
         sec
         lda DE2
         sbc DDX
         lda DE2H
         sbc DDXH
-        bmi dl_nox
-        beq dl_nox
-        jmp dl_loop
-dl_nox:
+        bmi draw_line_no_x_step
+        beq draw_line_no_x_step
+        jmp draw_line_loop
+draw_line_no_x_step:
         ; careful: condition e2 <= dx -> subtract gives <=0 => if result positive then skip
-        ; above bmi/dl_nox reversed; fix: check positive
-        jmp dl_yup
-dl_yup:
+        ; above bmi/draw_line_no_x_step reversed; fix: check positive
+        jmp draw_line_y_up
+draw_line_y_up:
         ; err += dx
         lda DERR
         clc
@@ -2684,85 +2684,85 @@ dl_yup:
         lda PYH
         adc DSYH
         sta PYH
-        jmp dl_loop
-dl_missing:
-        jmp error_arg_missing
-dl_done:
+        jmp draw_line_loop
+draw_line_missing:
+        jmp error_argument_missing
+draw_line_done:
         rts
 
 ; audio classes
 .segment "EXTRA2"
 audio_device_class:
-        .word txt_audiodevice
+        .word text_audio_device
         .byte 11, 0
         .word device_class
-        .word audio_im
+        .word audio_device_instance_methods
         .word 0
         .word 0, 0, 0
 sidaudiodevice_class:
-        .word txt_sidaudio
+        .word text_sid_audio
         .byte 14, 0
         .word audio_device_class
-        .word im_empty
+        .word instance_methods_empty
         .word 0
         .word 0, 0, 0
-audio_im:
-        .word txt_play
+audio_device_instance_methods:
+        .word text_play
         .byte 4
-        .word h_not_supported
-        .word txt_stop
+        .word handler_not_supported
+        .word text_stop
         .byte 4
-        .word h_not_supported
+        .word handler_not_supported
         .word 0
-d_audio:
-        .word nm_sid
+audio_device_descriptor:
+        .word name_sid
         .byte 8, 0
-        .word nm_kind_audio
+        .word name_kind_audio
         .byte 5, 0
-txt_audiodevice: .byte "AudioDevice"
-txt_sidaudio: .byte "SidAudioDevice"
-txt_play: .byte "Play"
-txt_stop: .byte "Stop"
-nm_sid: .byte "MOS 6581"
-nm_kind_audio: .byte "audio"
+text_audio_device: .byte "AudioDevice"
+text_sid_audio: .byte "SidAudioDevice"
+text_play: .byte "Play"
+text_stop: .byte "Stop"
+name_sid: .byte "MOS 6581"
+name_kind_audio: .byte "audio"
 
 ; ---------------------------------------------------------------
 ; device objects and System.Get*Devices
-dev_ready:     .byte 0
-dev_storage:   .word 0
-dev_graphics:  .word 0
-dev_console:   .word 0
-dev_keyboard:  .word 0
-dev_clock:     .word 0
-dev_part:      .word 0
-dev_fs:        .word 0
-dev_mode:      .word 0
-dev_render:    .word 0
-dev_audio:     .word 0
-bool_true_obj: .word 0
-bool_false_obj:.word 0
-all_tab:       .res 14
-storage_tab:   .res 4
-graphics_tab:  .res 4
-console_tab:   .res 4
-keyboard_tab:  .res 4
-clock_tab:     .res 4
-network_tab:   .res 2
-audio_tab:     .res 4
-parts_tab:     .res 4
-modes_tab:     .res 4
+device_ready:     .byte 0
+device_storage_object:   .word 0
+device_graphics_object:  .word 0
+device_console_object:   .word 0
+device_keyboard_object:  .word 0
+device_clock_object:     .word 0
+device_partition_object:      .word 0
+device_file_system_object:        .word 0
+device_mode_object:      .word 0
+device_renderer_object:    .word 0
+device_audio_object:     .word 0
+boolean_true_object: .word 0
+boolean_false_object:.word 0
+all_devices_table:       .res 14
+storage_devices_table:   .res 4
+graphics_devices_table:  .res 4
+console_devices_table:   .res 4
+keyboard_devices_table:  .res 4
+clock_devices_table:     .res 4
+network_devices_table:   .res 2
+audio_devices_table:     .res 4
+partitions_table:     .res 4
+modes_table:     .res 4
 
-devices_init:
-        lda dev_ready
+devices_initialize:
+        lda device_ready
         beq :+
-        jmp di_done
+        jmp devices_initialize_done
         :
         lda #1
-        sta dev_ready
+        sta device_ready
         ; booleans
-        lda #<b_true_data
+        lda #<boolean_true_data
         sta zpPtr
-        lda #>b_true_data
+        lda #>boolean_true_data
         sta zpPtr+1
         lda #1
         sta zpE
@@ -2770,14 +2770,14 @@ devices_init:
         sta zpE+1
         lda #<boolean_class
         ldx #>boolean_class
-        jsr new_obj_span
+        jsr new_object_span
         lda zpResult
-        sta bool_true_obj
+        sta boolean_true_object
         lda zpResult+1
-        sta bool_true_obj+1
-        lda #<b_false_data
+        sta boolean_true_object+1
+        lda #<boolean_false_data
         sta zpPtr
-        lda #>b_false_data
+        lda #>boolean_false_data
         sta zpPtr+1
         lda #1
         sta zpE
@@ -2785,215 +2785,215 @@ devices_init:
         sta zpE+1
         lda #<boolean_class
         ldx #>boolean_class
-        jsr new_obj_span
+        jsr new_object_span
         lda zpResult
-        sta bool_false_obj
+        sta boolean_false_object
         lda zpResult+1
-        sta bool_false_obj+1
+        sta boolean_false_object+1
         ; storage
-        lda #<d_storage
+        lda #<storage_device_descriptor
         sta zpPtr
-        lda #>d_storage
+        lda #>storage_device_descriptor
         sta zpPtr+1
         lda #<removablestorage_class
         ldx #>removablestorage_class
         jsr new_device
         lda zpResult
-        sta dev_storage
+        sta device_storage_object
         lda zpResult+1
-        sta dev_storage+1
+        sta device_storage_object+1
         ; graphics
-        lda #<d_graphics
+        lda #<graphics_device_descriptor
         sta zpPtr
-        lda #>d_graphics
+        lda #>graphics_device_descriptor
         sta zpPtr+1
         lda #<vic2graphicsdevice_class
         ldx #>vic2graphicsdevice_class
         jsr new_device
         lda zpResult
-        sta dev_graphics
+        sta device_graphics_object
         lda zpResult+1
-        sta dev_graphics+1
+        sta device_graphics_object+1
         ; console
-        lda #<d_console
+        lda #<console_device_descriptor
         sta zpPtr
-        lda #>d_console
+        lda #>console_device_descriptor
         sta zpPtr+1
         lda #<device_class
         ldx #>device_class
         jsr new_device
         lda zpResult
-        sta dev_console
+        sta device_console_object
         lda zpResult+1
-        sta dev_console+1
+        sta device_console_object+1
         ; keyboard
-        lda #<d_keyboard
+        lda #<keyboard_device_descriptor
         sta zpPtr
-        lda #>d_keyboard
+        lda #>keyboard_device_descriptor
         sta zpPtr+1
         lda #<device_class
         ldx #>device_class
         jsr new_device
         lda zpResult
-        sta dev_keyboard
+        sta device_keyboard_object
         lda zpResult+1
-        sta dev_keyboard+1
+        sta device_keyboard_object+1
         ; clock
-        lda #<d_clock
+        lda #<clock_device_descriptor
         sta zpPtr
-        lda #>d_clock
+        lda #>clock_device_descriptor
         sta zpPtr+1
         lda #<device_class
         ldx #>device_class
         jsr new_device
         lda zpResult
-        sta dev_clock
+        sta device_clock_object
         lda zpResult+1
-        sta dev_clock+1
+        sta device_clock_object+1
         ; partition, filesystem, mode, renderer
-        lda #<d_part
+        lda #<partition_descriptor
         sta zpPtr
-        lda #>d_part
+        lda #>partition_descriptor
         sta zpPtr+1
         lda #<partition_class
         ldx #>partition_class
         jsr new_device
         lda zpResult
-        sta dev_part
+        sta device_partition_object
         lda zpResult+1
-        sta dev_part+1
-        lda #<d_fs
+        sta device_partition_object+1
+        lda #<file_system_descriptor
         sta zpPtr
-        lda #>d_fs
+        lda #>file_system_descriptor
         sta zpPtr+1
         lda #<commodorefilesystem_class
         ldx #>commodorefilesystem_class
         jsr new_device
         lda zpResult
-        sta dev_fs
+        sta device_file_system_object
         lda zpResult+1
-        sta dev_fs+1
-        lda #<d_mode
+        sta device_file_system_object+1
+        lda #<display_mode_descriptor
         sta zpPtr
-        lda #>d_mode
+        lda #>display_mode_descriptor
         sta zpPtr+1
         lda #<displaymode_class
         ldx #>displaymode_class
         jsr new_device
         lda zpResult
-        sta dev_mode
+        sta device_mode_object
         lda zpResult+1
-        sta dev_mode+1
-        lda #<d_render
+        sta device_mode_object+1
+        lda #<renderer_descriptor
         sta zpPtr
-        lda #>d_render
+        lda #>renderer_descriptor
         sta zpPtr+1
         lda #<vic2renderer_class
         ldx #>vic2renderer_class
         jsr new_device
         lda zpResult
-        sta dev_render
+        sta device_renderer_object
         lda zpResult+1
-        sta dev_render+1
-        lda #<d_audio
+        sta device_renderer_object+1
+        lda #<audio_device_descriptor
         sta zpPtr
-        lda #>d_audio
+        lda #>audio_device_descriptor
         sta zpPtr+1
         lda #<sidaudiodevice_class
         ldx #>sidaudiodevice_class
         jsr new_device
         lda zpResult
-        sta dev_audio
+        sta device_audio_object
         lda zpResult+1
-        sta dev_audio+1
+        sta device_audio_object+1
         ; tables
-        lda dev_storage
-        sta all_tab
-        lda dev_storage+1
-        sta all_tab+1
-        lda dev_graphics
-        sta all_tab+2
-        lda dev_graphics+1
-        sta all_tab+3
-        lda dev_console
-        sta all_tab+4
-        lda dev_console+1
-        sta all_tab+5
-        lda dev_keyboard
-        sta all_tab+6
-        lda dev_keyboard+1
-        sta all_tab+7
-        lda dev_clock
-        sta all_tab+8
-        lda dev_clock+1
-        sta all_tab+9
-        lda dev_audio
-        sta all_tab+10
-        lda dev_audio+1
-        sta all_tab+11
+        lda device_storage_object
+        sta all_devices_table
+        lda device_storage_object+1
+        sta all_devices_table+1
+        lda device_graphics_object
+        sta all_devices_table+2
+        lda device_graphics_object+1
+        sta all_devices_table+3
+        lda device_console_object
+        sta all_devices_table+4
+        lda device_console_object+1
+        sta all_devices_table+5
+        lda device_keyboard_object
+        sta all_devices_table+6
+        lda device_keyboard_object+1
+        sta all_devices_table+7
+        lda device_clock_object
+        sta all_devices_table+8
+        lda device_clock_object+1
+        sta all_devices_table+9
+        lda device_audio_object
+        sta all_devices_table+10
+        lda device_audio_object+1
+        sta all_devices_table+11
         lda #0
-        sta all_tab+12
-        sta all_tab+13
-        lda dev_storage
-        sta storage_tab
-        lda dev_storage+1
-        sta storage_tab+1
+        sta all_devices_table+12
+        sta all_devices_table+13
+        lda device_storage_object
+        sta storage_devices_table
+        lda device_storage_object+1
+        sta storage_devices_table+1
         lda #0
-        sta storage_tab+2
-        sta storage_tab+3
-        lda dev_graphics
-        sta graphics_tab
-        lda dev_graphics+1
-        sta graphics_tab+1
+        sta storage_devices_table+2
+        sta storage_devices_table+3
+        lda device_graphics_object
+        sta graphics_devices_table
+        lda device_graphics_object+1
+        sta graphics_devices_table+1
         lda #0
-        sta graphics_tab+2
-        sta graphics_tab+3
-        lda dev_console
-        sta console_tab
-        lda dev_console+1
-        sta console_tab+1
+        sta graphics_devices_table+2
+        sta graphics_devices_table+3
+        lda device_console_object
+        sta console_devices_table
+        lda device_console_object+1
+        sta console_devices_table+1
         lda #0
-        sta console_tab+2
-        sta console_tab+3
-        lda dev_keyboard
-        sta keyboard_tab
-        lda dev_keyboard+1
-        sta keyboard_tab+1
+        sta console_devices_table+2
+        sta console_devices_table+3
+        lda device_keyboard_object
+        sta keyboard_devices_table
+        lda device_keyboard_object+1
+        sta keyboard_devices_table+1
         lda #0
-        sta keyboard_tab+2
-        sta keyboard_tab+3
-        lda dev_clock
-        sta clock_tab
-        lda dev_clock+1
-        sta clock_tab+1
+        sta keyboard_devices_table+2
+        sta keyboard_devices_table+3
+        lda device_clock_object
+        sta clock_devices_table
+        lda device_clock_object+1
+        sta clock_devices_table+1
         lda #0
-        sta clock_tab+2
-        sta clock_tab+3
+        sta clock_devices_table+2
+        sta clock_devices_table+3
         lda #0
-        sta network_tab
-        sta network_tab+1
-        lda dev_audio
-        sta audio_tab
-        lda dev_audio+1
-        sta audio_tab+1
+        sta network_devices_table
+        sta network_devices_table+1
+        lda device_audio_object
+        sta audio_devices_table
+        lda device_audio_object+1
+        sta audio_devices_table+1
         lda #0
-        sta audio_tab+2
-        sta audio_tab+3
-        lda dev_part
-        sta parts_tab
-        lda dev_part+1
-        sta parts_tab+1
+        sta audio_devices_table+2
+        sta audio_devices_table+3
+        lda device_partition_object
+        sta partitions_table
+        lda device_partition_object+1
+        sta partitions_table+1
         lda #0
-        sta parts_tab+2
-        sta parts_tab+3
-        lda dev_mode
-        sta modes_tab
-        lda dev_mode+1
-        sta modes_tab+1
+        sta partitions_table+2
+        sta partitions_table+3
+        lda device_mode_object
+        sta modes_table
+        lda device_mode_object+1
+        sta modes_table+1
         lda #0
-        sta modes_tab+2
-        sta modes_tab+3
-di_done:
+        sta modes_table+2
+        sta modes_table+3
+devices_initialize_done:
         rts
 
 new_device:
@@ -3003,62 +3003,62 @@ new_device:
         lda #0
         sta zpE+1
         lda D0
-        jmp new_obj_span
+        jmp new_object_span
 
-h_sys_getdevices:
-        jsr devices_init
-        lda #<all_tab
+handler_system_get_devices:
+        jsr devices_initialize
+        lda #<all_devices_table
         sta zpPtr
-        lda #>all_tab
+        lda #>all_devices_table
         sta zpPtr+1
         jmp build_list
-h_sys_getconsole:
-        jsr devices_init
-        lda #<console_tab
+handler_system_get_console_devices:
+        jsr devices_initialize
+        lda #<console_devices_table
         sta zpPtr
-        lda #>console_tab
+        lda #>console_devices_table
         sta zpPtr+1
         jmp build_list
-h_sys_getkeyboard:
-        jsr devices_init
-        lda #<keyboard_tab
+handler_system_get_keyboard_devices:
+        jsr devices_initialize
+        lda #<keyboard_devices_table
         sta zpPtr
-        lda #>keyboard_tab
+        lda #>keyboard_devices_table
         sta zpPtr+1
         jmp build_list
-h_sys_getclock:
-        jsr devices_init
-        lda #<clock_tab
+handler_system_get_clock_devices:
+        jsr devices_initialize
+        lda #<clock_devices_table
         sta zpPtr
-        lda #>clock_tab
+        lda #>clock_devices_table
         sta zpPtr+1
         jmp build_list
-h_sys_getstorage:
-        jsr devices_init
-        lda #<storage_tab
+handler_system_get_storage_devices:
+        jsr devices_initialize
+        lda #<storage_devices_table
         sta zpPtr
-        lda #>storage_tab
+        lda #>storage_devices_table
         sta zpPtr+1
         jmp build_list
-h_sys_getgraphics:
-        jsr devices_init
-        lda #<graphics_tab
+handler_system_get_graphics_devices:
+        jsr devices_initialize
+        lda #<graphics_devices_table
         sta zpPtr
-        lda #>graphics_tab
+        lda #>graphics_devices_table
         sta zpPtr+1
         jmp build_list
-h_sys_getaudio:
-        jsr devices_init
-        lda #<audio_tab
+handler_system_get_audio_devices:
+        jsr devices_initialize
+        lda #<audio_devices_table
         sta zpPtr
-        lda #>audio_tab
+        lda #>audio_devices_table
         sta zpPtr+1
         jmp build_list
-h_sys_getnetwork:
-        jsr devices_init
-        lda #<network_tab
+handler_system_get_network_devices:
+        jsr devices_initialize
+        lda #<network_devices_table
         sta zpPtr
-        lda #>network_tab
+        lda #>network_devices_table
         sta zpPtr+1
         jmp build_list
 
@@ -3066,9 +3066,9 @@ h_sys_getnetwork:
 .segment "EXTRA2"
 ; ---------------------------------------------------------------
 ; arg 0 must be a String.  Out: zpA = bytes, zpCount = length.
-str_arg:
-        jsr arg0
-        bcs sa_missing
+string_argument:
+        jsr argument_zero
+        bcs string_argument_missing
         ldy #OBJ_CLASS
         lda (zpArg),y
         sta zpC
@@ -3077,10 +3077,10 @@ str_arg:
         sta zpC+1
         lda zpC
         cmp #<string_class
-        bne sa_type
+        bne string_argument_type_error
         lda zpC+1
         cmp #>string_class
-        bne sa_type
+        bne string_argument_type_error
         ldy #OBJ_START
         lda (zpArg),y
         sta zpA
@@ -3095,21 +3095,21 @@ str_arg:
         sta zpCount+1
         clc
         rts
-sa_missing:
-        jsr error_arg_missing
+string_argument_missing:
+        jsr error_argument_missing
         sec
         rts
-sa_type:
-        jsr error_arg_type
+string_argument_type_error:
+        jsr error_argument_type
         sec
         rts
 
 ; ---------------------------------------------------------------
 ; arg 0 must be an Integer16.  Out: zpF = value.
-int_arg:
-        jsr arg0
-        bcs ia_missing
-int_conv:
+integer_argument:
+        jsr argument_zero
+        bcs integer_argument_missing
+integer_convert:
         ldy #OBJ_CLASS
         lda (zpArg),y
         sta zpC
@@ -3118,10 +3118,10 @@ int_conv:
         sta zpC+1
         lda zpC
         cmp #<integer16_class
-        bne ia_type
+        bne integer_argument_type_error
         lda zpC+1
         cmp #>integer16_class
-        bne ia_type
+        bne integer_argument_type_error
         ldy #OBJ_START
         lda (zpArg),y
         sta zpPtr
@@ -3136,18 +3136,18 @@ int_conv:
         sta zpF+1
         clc
         rts
-ia_missing:
-        jsr error_arg_missing
+integer_argument_missing:
+        jsr error_argument_missing
         sec
         rts
-ia_type:
-        jsr error_arg_type
+integer_argument_type_error:
+        jsr error_argument_type
         sec
         rts
 
 ; ---------------------------------------------------------------
 ; Receiver Integer16 value into zpE.
-int_this_value:
+integer_this_value:
         jsr span_get_this
         lda zpA
         sta zpPtr
@@ -3162,24 +3162,24 @@ int_this_value:
         rts
 
 ; Integer16 result from the value in zpE.
-int_result:
+integer_result:
         lda zpE
         sta zpA
         lda zpE+1
         sta zpA+1
-        jmp make_int16
+        jmp make_integer16
 
 ; ---------------------------------------------------------------
 ; Write zpA/zpCount bytes with the console.
 print_bytes:
         lda zpCount
         ora zpCount+1
-        beq pb_done
+        beq print_bytes_done
         lda zpA
         sta zpPtr
         lda zpA+1
         sta zpPtr+1
-pb_loop:
+print_bytes_loop:
         ldy #0
         lda (zpPtr),y
         jsr console_write
@@ -3187,6 +3187,6 @@ pb_loop:
         COUNT_DEC
         lda zpCount
         ora zpCount+1
-        bne pb_loop
-pb_done:
+        bne print_bytes_loop
+print_bytes_done:
         rts

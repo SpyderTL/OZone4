@@ -2,125 +2,125 @@
 
 .include "zero.inc"
 
-.export eval_line, eval_chain, arg0, arg_at, obj_tostring, call_instance
-.export call_static, skipspaces, peek, pos_inc, parse_name
+.export evaluate_line, evaluate_chain, argument_zero, argument_at, object_to_string, call_instance
+.export call_static, skip_spaces, peek, position_increment, parse_name
 
-.import make_string, make_int16, is_error, mul16u
-.import class_find, find_method, class_obj_of
+.import make_string, make_integer16, is_error, multiply_unsigned16
+.import class_find, find_method, class_object_of
 .import error_syntax, error_too_deep, error_unknown_class, error_no_method
 .import error_literal_overflow
 
 ; ---------------------------------------------------------------
-eval_line:
+evaluate_line:
         lda #<LINEBUF
         sta zpPos
         lda #>LINEBUF
         sta zpPos+1
         lda #0
         sta zpDepth
-        jsr skipspaces
+        jsr skip_spaces
         jsr peek
         cmp #0
-        beq el_empty
-        jmp eval_chain
-el_empty:
+        beq evaluate_line_empty
+        jmp evaluate_chain
+evaluate_line_empty:
         jmp error_syntax
 
 ; ---------------------------------------------------------------
 ; One chain: start value, then ".Name(args)" calls.
-eval_chain:
-        jsr eval_start
+evaluate_chain:
+        jsr evaluate_start
         jsr is_error
-        bcs ec_end
-ec_loop:
-        jsr skipspaces
+        bcs evaluate_chain_end
+evaluate_chain_loop:
+        jsr skip_spaces
         jsr peek
-        beq ec_end
+        beq evaluate_chain_end
         cmp #','
-        beq ec_end
+        beq evaluate_chain_end
         cmp #')'
-        beq ec_end
+        beq evaluate_chain_end
         cmp #'.'
-        bne ec_syntax
-        jsr pos_inc
-        jsr skipspaces
+        bne evaluate_chain_syntax
+        jsr position_increment
+        jsr skip_spaces
         jsr parse_name
-        bcc ec_syntax
+        bcc evaluate_chain_syntax
         lda zpResult
         pha
         lda zpResult+1
         pha
-        jsr parse_args
-        bcs ec_popfail
+        jsr parse_arguments
+        bcs evaluate_chain_restore_failed
         pla
         sta zpThis+1
         pla
         sta zpThis
         jsr call_instance
         jsr is_error
-        bcs ec_end
-        jmp ec_loop
-ec_popfail:
+        bcs evaluate_chain_end
+        jmp evaluate_chain_loop
+evaluate_chain_restore_failed:
         pla
         pla
         rts
-ec_syntax:
+evaluate_chain_syntax:
         jmp error_syntax
-ec_end:
+evaluate_chain_end:
         rts
 
 ; ---------------------------------------------------------------
-eval_start:
+evaluate_start:
         jsr peek
         cmp #'"'
-        beq es_string
+        beq evaluate_start_string
         cmp #'-'
-        beq es_number
+        beq evaluate_start_number
         cmp #'0'
-        bcc es_name
+        bcc evaluate_start_name
         cmp #'9'+1
-        bcc es_number
-es_name:
+        bcc evaluate_start_number
+evaluate_start_name:
         jsr parse_name
-        bcc es_syntax
+        bcc evaluate_start_syntax
         jsr class_find
-        bcs es_unknown
+        bcs evaluate_start_unknown
         sta zpB
         stx zpB+1
-        jsr skipspaces
+        jsr skip_spaces
         jsr peek
         cmp #'.'
-        bne es_syntax
-        jsr pos_inc
-        jsr skipspaces
+        bne evaluate_start_syntax
+        jsr position_increment
+        jsr skip_spaces
         jsr parse_name
-        bcc es_syntax
+        bcc evaluate_start_syntax
         lda zpB
         pha
         lda zpB+1
         pha
-        jsr parse_args
+        jsr parse_arguments
         pla
         sta zpB+1
         pla
         sta zpB
-        bcs es_end
+        bcs evaluate_start_end
         jmp call_static
-es_string:
+evaluate_start_string:
         jmp parse_string_literal
-es_number:
+evaluate_start_number:
         jmp parse_number
-es_syntax:
+evaluate_start_syntax:
         jmp error_syntax
-es_unknown:
+evaluate_start_unknown:
         jmp error_unknown_class
-es_end:
+evaluate_start_end:
         rts
 
 ; ---------------------------------------------------------------
 ; "text" -> String object in zpResult
 parse_string_literal:
-        jsr pos_inc
+        jsr position_increment
         lda zpPos
         sta zpSave1
         lda zpPos+1
@@ -128,26 +128,26 @@ parse_string_literal:
         lda #0
         sta zpCount
         sta zpCount+1
-ps_loop:
+parse_string_literal_loop:
         jsr peek
         cmp #'"'
-        beq ps_close
+        beq parse_string_literal_close
         cmp #0
-        beq ps_syntax
+        beq parse_string_literal_syntax
         inc zpCount
         bne :+
         inc zpCount+1
 :
-        jsr pos_inc
-        jmp ps_loop
-ps_close:
+        jsr position_increment
+        jmp parse_string_literal_loop
+parse_string_literal_close:
         lda zpSave1
         sta zpA
         lda zpSave1+1
         sta zpA+1
-        jsr pos_inc
+        jsr position_increment
         jmp make_string
-ps_syntax:
+parse_string_literal_syntax:
         jmp error_syntax
 
 ; ---------------------------------------------------------------
@@ -161,28 +161,28 @@ parse_number:
         sta zpF
         jsr peek
         cmp #'-'
-        bne pnum_loop
+        bne parse_number_loop
         lda #1
         sta zpTmp
-        jsr pos_inc
-pnum_loop:
+        jsr position_increment
+parse_number_loop:
         jsr peek
         cmp #'0'
-        bcc pnum_done
+        bcc parse_number_done
         cmp #'9'+1
-        bcs pnum_done
+        bcs parse_number_done
         sec
         sbc #'0'
         sta zpG
         inc zpF
         lda zpE+1
         cmp #$0c
-        bcc pn_mul
-        bne pn_over
+        bcc parse_number_multiply
+        bne parse_number_overflow
         lda zpE
         cmp #$cd
-        bcs pn_over
-pn_mul:
+        bcs parse_number_overflow
+parse_number_multiply:
         lda zpE
         sta zpA
         lda zpE+1
@@ -191,7 +191,7 @@ pn_mul:
         sta zpB
         lda #0
         sta zpB+1
-        jsr mul16u
+        jsr multiply_unsigned16
         lda zpC
         clc
         adc zpG
@@ -199,20 +199,20 @@ pn_mul:
         lda zpC+1
         adc #0
         sta zpE+1
-        jsr pos_inc
-        jmp pnum_loop
-pnum_done:
+        jsr position_increment
+        jmp parse_number_loop
+parse_number_done:
         lda zpF
-        beq pn_syntax
+        beq parse_number_syntax
         lda zpTmp
-        beq pn_positive
+        beq parse_number_positive
         lda zpE+1
         cmp #$80
-        bcc pn_negate
-        bne pn_over
+        bcc parse_number_negate
+        bne parse_number_overflow
         lda zpE
-        bne pn_over
-pn_negate:
+        bne parse_number_overflow
+parse_number_negate:
         sec
         lda #0
         sbc zpE
@@ -220,56 +220,56 @@ pn_negate:
         lda #0
         sbc zpE+1
         sta zpE+1
-        jmp pn_make
-pn_positive:
+        jmp parse_number_make
+parse_number_positive:
         lda zpE+1
-        bmi pn_over
-pn_make:
+        bmi parse_number_overflow
+parse_number_make:
         lda zpE
         sta zpA
         lda zpE+1
         sta zpA+1
-        jmp make_int16
-pn_syntax:
+        jmp make_integer16
+parse_number_syntax:
         jmp error_syntax
-pn_over:
+parse_number_overflow:
         jmp error_literal_overflow
 
 ; ---------------------------------------------------------------
 ; Optional "(args)" for the call in zpName.  Fills the frame of zpDepth.
 ; Out: carry set when an argument evaluation failed (zpResult holds the error).
-parse_args:
+parse_arguments:
         ldy zpDepth
         lda #0
         sta argCounts,y
-        jsr skipspaces
+        jsr skip_spaces
         jsr peek
         cmp #'('
-        beq pa_open
+        beq parse_arguments_open
         clc
         rts
-pa_open:
-        jsr pos_inc
+parse_arguments_open:
+        jsr position_increment
         lda zpName
         pha
         lda zpName+1
         pha
         lda zpNameLen
         pha
-pa_loop:
-        jsr skipspaces
+parse_arguments_loop:
+        jsr skip_spaces
         jsr peek
         cmp #')'
-        beq pa_close
+        beq parse_arguments_close
         lda zpDepth
         cmp #3
-        bcs pa_deep
+        bcs parse_arguments_too_deep
         inc zpDepth
-        jsr eval_chain
+        jsr evaluate_chain
         dec zpDepth
         jsr is_error
-        bcs pa_fail
-        jsr arg_slot
+        bcs parse_arguments_fail
+        jsr argument_slot
         lda zpResult
         sta (zpPtr),y
         iny
@@ -280,29 +280,29 @@ pa_loop:
         clc
         adc #1
         sta argCounts,y
-        jsr skipspaces
+        jsr skip_spaces
         jsr peek
         cmp #','
-        beq pa_comma
+        beq parse_arguments_comma
         cmp #')'
-        beq pa_close
+        beq parse_arguments_close
         jmp error_syntax
-pa_comma:
-        jsr pos_inc
-        jmp pa_loop
-pa_close:
+parse_arguments_comma:
+        jsr position_increment
+        jmp parse_arguments_loop
+parse_arguments_close:
         pla
         sta zpNameLen
         pla
         sta zpName+1
         pla
         sta zpName
-        jsr pos_inc
+        jsr position_increment
         clc
         rts
-pa_deep:
+parse_arguments_too_deep:
         jsr error_too_deep
-pa_fail:
+parse_arguments_fail:
         pla
         pla
         pla
@@ -311,7 +311,7 @@ pa_fail:
 
 ; ---------------------------------------------------------------
 ; zpPtr/Y = address of the next free argument slot.
-arg_slot:
+argument_slot:
         ldy zpDepth
         lda argCounts,y
         asl
@@ -330,13 +330,13 @@ arg_slot:
         rts
 
 ; X = argument number.  Out: zpArg, carry set when missing.
-arg_at:
+argument_at:
         stx zpTmp
         ldy zpDepth
         lda argCounts,y
         cmp zpTmp
-        bcc aa_missing
-        beq aa_missing
+        bcc argument_at_missing
+        beq argument_at_missing
         lda zpDepth
         asl
         asl
@@ -357,13 +357,13 @@ arg_at:
         sta zpArg+1
         clc
         rts
-aa_missing:
+argument_at_missing:
         sec
         rts
 
-arg0:
+argument_zero:
         ldx #0
-        jmp arg_at
+        jmp argument_at
 
 ; ---------------------------------------------------------------
 call_instance:
@@ -378,9 +378,9 @@ call_instance:
         lda zpB
         ldx zpB+1
         jsr find_method
-        bcc ci_found
+        bcc call_instance_found
         jmp error_no_method
-ci_found:
+call_instance_found:
         jmp call_handler
 
 call_static:
@@ -389,9 +389,9 @@ call_static:
         lda zpB
         ldx zpB+1
         jsr find_method
-        bcc cs_found
+        bcc call_static_found
         jmp error_no_method
-cs_found:
+call_static_found:
         jmp call_handler
 
 call_handler:
@@ -401,26 +401,26 @@ call_handler:
 
 ; ---------------------------------------------------------------
 ; Call ToString on the object in zpThis.  Out: zpResult.
-obj_tostring:
-        lda #<txt_tostring
+object_to_string:
+        lda #<text_to_string
         sta zpName
-        lda #>txt_tostring
+        lda #>text_to_string
         sta zpName+1
         lda #8
         sta zpNameLen
         jmp call_instance
 
-txt_tostring:
+text_to_string:
         .byte "ToString"
 
 ; ---------------------------------------------------------------
-skipspaces:
+skip_spaces:
         jsr peek
         cmp #' '
-        bne ss_done
-        jsr pos_inc
-        jmp skipspaces
-ss_done:
+        bne skip_spaces_done
+        jsr position_increment
+        jmp skip_spaces
+skip_spaces_done:
         rts
 
 peek:
@@ -428,31 +428,31 @@ peek:
         lda (zpPos),y
         rts
 
-pos_inc:
+position_increment:
         inc zpPos
-        bne pi_done
+        bne position_increment_done
         inc zpPos+1
-pi_done:
+position_increment_done:
         rts
 
 ; A = character.  Carry set when it can be part of a name.
-name_char:
+name_character:
         cmp #'0'
-        bcc nc_no
+        bcc name_character_no
         cmp #'9'+1
-        bcc nc_yes
+        bcc name_character_yes
         cmp #'A'
-        bcc nc_no
+        bcc name_character_no
         cmp #'Z'+1
-        bcc nc_yes
+        bcc name_character_yes
         cmp #'a'
-        bcc nc_no
+        bcc name_character_no
         cmp #'z'+1
-        bcc nc_yes
-nc_no:
+        bcc name_character_yes
+name_character_no:
         clc
         rts
-nc_yes:
+name_character_yes:
         sec
         rts
 
@@ -464,19 +464,19 @@ parse_name:
         sta zpName+1
         lda #0
         sta zpNameLen
-pn_loop:
+parse_name_loop:
         jsr peek
-        jsr name_char
-        bcc pn_done
+        jsr name_character
+        bcc parse_name_done
         inc zpNameLen
-        jsr pos_inc
-        jmp pn_loop
-pn_done:
+        jsr position_increment
+        jmp parse_name_loop
+parse_name_done:
         lda zpNameLen
         cmp #1
-        bcs pn_ok
+        bcs parse_name_ok
         clc
         rts
-pn_ok:
+parse_name_ok:
         sec
         rts

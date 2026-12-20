@@ -2,23 +2,23 @@
 
 .include "zero.inc"
 
-.export h_getclass, h_string_create, h_string_concat, h_string_compare
-.export h_int_create, h_int_add, h_int_sub, h_int_mul, h_int_div, h_int_rem
-.export h_int_compare, h_int_tostring, h_class_getname, h_class_tostring
-.export h_console_print, h_console_printline, h_error_getmessage, h_error_tostring
+.export handler_get_class, handler_string_create, handler_string_concatenate, handler_string_compare
+.export handler_integer_create, handler_integer_add, handler_integer_subtract, handler_integer_multiply, handler_integer_divide, handler_integer_remainder
+.export handler_integer_compare, handler_integer_to_string, handler_class_get_name, handler_class_to_string
+.export handler_console_print, handler_console_print_line, handler_error_get_message, handler_error_to_string
 
 .import string_class, integer16_class, console_class, error_class
-.import str_arg, int_arg, print_bytes, int_this_value, int_result
-.import make_string, make_int16, int16_to_string, str_to_int16, mul16u, divmod16u
-.import span_get_this, alloc_bytes, obj_new, set_span, mem_copy
-.import class_obj_of, msg_clear, msg_add_z, msg_add_mem, msg_finish
-.import arg0, call_instance
+.import string_argument, integer_argument, print_bytes, integer_this_value, integer_result
+.import make_string, make_integer16, integer16_to_string, string_to_integer16, multiply_unsigned16, divide_modulo_unsigned16
+.import span_get_this, allocate_bytes, object_new, set_span, memory_copy
+.import class_object_of, message_clear, message_add_zero_terminated, message_add_memory, message_finish
+.import argument_zero, call_instance
 .import console_write
 .import this_is_array, print_object
-.import error_arg_missing, error_arg_type, error_index_range, error_overflow, error_div_zero, error_oom
+.import error_argument_missing, error_argument_type, error_index_range, error_overflow, error_divide_by_zero, error_out_of_memory
 
 ; ---------------------------------------------------------------
-h_getclass:
+handler_get_class:
         ldy #OBJ_CLASS
         lda (zpThis),y
         sta zpC
@@ -27,10 +27,10 @@ h_getclass:
         sta zpC+1
         lda zpC
         ldx zpC+1
-        jmp class_obj_of
+        jmp class_object_of
 
 ; class of the object in zpArg -> zpB
-arg_class:
+argument_class:
         ldy #OBJ_CLASS
         lda (zpArg),y
         sta zpB
@@ -41,30 +41,30 @@ arg_class:
 
 ; ---------------------------------------------------------------
 ; String.Create(value)
-h_string_create:
-        jsr arg0
+handler_string_create:
+        jsr argument_zero
         bcc :+
-        jmp error_arg_missing
+        jmp error_argument_missing
 :
-        jsr arg_class
+        jsr argument_class
         lda zpB
         cmp #<string_class
-        bne hsc_int
+        bne handler_string_create_integer
         lda zpB+1
         cmp #>string_class
-        bne hsc_int
-        jsr str_arg
+        bne handler_string_create_integer
+        jsr string_argument
         bcc :+
         rts
 :
         jmp make_string
-hsc_int:
+handler_string_create_integer:
         lda zpB
         cmp #<integer16_class
-        bne hsc_type
+        bne handler_string_create_type
         lda zpB+1
         cmp #>integer16_class
-        bne hsc_type
+        bne handler_string_create_type
         ldy #OBJ_START
         lda (zpArg),y
         sta zpPtr
@@ -77,16 +77,16 @@ hsc_int:
         iny
         lda (zpPtr),y
         sta zpE+1
-        jmp int16_to_string
-hsc_type:
-        jmp error_arg_type
-hsc_done:
+        jmp integer16_to_string
+handler_string_create_type:
+        jmp error_argument_type
+handler_string_create_done:
         rts
 
 ; ---------------------------------------------------------------
 ; String.Concat(text)
-h_string_concat:
-        jsr str_arg
+handler_string_concatenate:
+        jsr string_argument
         bcc :+
         rts
 :
@@ -106,24 +106,24 @@ h_string_concat:
         lda zpCount+1
         adc zpSave2+1
         sta zpD+1
-        bmi hc_big
+        bmi handler_string_concatenate_big
         lda zpD
         sta zpCount
         lda zpD+1
         sta zpCount+1
-        jsr alloc_bytes
-        bcs hc_oom
+        jsr allocate_bytes
+        bcs handler_string_concatenate_out_of_memory
         lda #<string_class
         ldx #>string_class
-        jsr obj_new
-        bcs hc_oom
+        jsr object_new
+        bcs handler_string_concatenate_out_of_memory
         jsr set_span
         lda zpC
         sta zpPtr
         lda zpC+1
         sta zpPtr+1
         jsr span_get_this
-        jsr mem_copy
+        jsr memory_copy
         lda zpSave1
         sta zpA
         lda zpSave1+1
@@ -132,18 +132,18 @@ h_string_concat:
         sta zpCount
         lda zpSave2+1
         sta zpCount+1
-        jmp mem_copy
-hc_big:
+        jmp memory_copy
+handler_string_concatenate_big:
         jmp error_overflow
-hc_oom:
-        jmp error_oom
-hc_done:
+handler_string_concatenate_out_of_memory:
+        jmp error_out_of_memory
+handler_string_concatenate_done:
         rts
 
 ; ---------------------------------------------------------------
 ; String.Compare(text) -> -1, 0 or 1
-h_string_compare:
-        jsr str_arg
+handler_string_compare:
+        jsr string_argument
         bcc :+
         rts
 :
@@ -173,70 +173,70 @@ h_string_compare:
         cmp zpD
         lda zpSave2+1
         sbc zpD+1
-        bcs hcmp_loop
+        bcs handler_string_compare_loop
         lda zpSave2
         sta zpD
         lda zpSave2+1
         sta zpD+1
-hcmp_loop:
+handler_string_compare_loop:
         lda zpD
         ora zpD+1
-        beq hcmp_prefix
+        beq handler_string_compare_prefix
         ldy #0
         lda (zpPtr),y
         cmp (zpC),y
-        bcc hcmp_less
-        bne hcmp_greater
+        bcc handler_string_compare_less
+        bne handler_string_compare_greater
         PTR_INC zpPtr
         PTR_INC zpC
         lda zpD
         bne :+
         dec zpD+1
 :       dec zpD
-        jmp hcmp_loop
-hcmp_prefix:
+        jmp handler_string_compare_loop
+handler_string_compare_prefix:
         ; shorter text is smaller
         lda zpCount
         cmp zpSave2
         lda zpCount+1
         sbc zpSave2+1
-        bcc hcmp_less
-        beq hcmp_equal
-hcmp_greater:
+        bcc handler_string_compare_less
+        beq handler_string_compare_equal
+handler_string_compare_greater:
         lda #1
         sta zpE
         lda #0
         sta zpE+1
-        jmp hcmp_store
-hcmp_less:
+        jmp handler_string_compare_store
+handler_string_compare_less:
         lda #$ff
         sta zpE
         lda #$ff
         sta zpE+1
-        jmp hcmp_store
-hcmp_equal:
+        jmp handler_string_compare_store
+handler_string_compare_equal:
         lda #0
         sta zpE
         sta zpE+1
-hcmp_store:
-        jmp int_result
-hcmp_done:
+handler_string_compare_store:
+        jmp integer_result
+handler_string_compare_done:
         rts
 
 ; ---------------------------------------------------------------
 ; Integer16.Create(value)
-h_int_create:
-        jsr arg0
+handler_integer_create:
+        jsr argument_zero
         bcc :+
-        jmp error_arg_missing
+        jmp error_argument_missing
 :
-        jsr arg_class
+        jsr argument_class
         lda zpB
         cmp #<integer16_class
-        bne hic_str
+        bne handler_integer_create_string
         lda zpB+1
         cmp #>integer16_class
-        bne hic_str
+        bne handler_integer_create_string
         ldy #OBJ_START
         lda (zpArg),y
         sta zpPtr
@@ -249,33 +249,33 @@ h_int_create:
         iny
         lda (zpPtr),y
         sta zpE+1
-        jmp int_result
-hic_str:
+        jmp integer_result
+handler_integer_create_string:
         lda zpB
         cmp #<string_class
-        bne hic_type
+        bne handler_integer_create_type
         lda zpB+1
         cmp #>string_class
-        bne hic_type
-        jsr str_arg
+        bne handler_integer_create_type
+        jsr string_argument
         bcc :+
         rts
 :
-        jsr str_to_int16
-        bcs hic_type
-        jmp int_result
-hic_type:
-        jmp error_arg_type
-hic_done:
+        jsr string_to_integer16
+        bcs handler_integer_create_type
+        jmp integer_result
+handler_integer_create_type:
+        jmp error_argument_type
+handler_integer_create_done:
         rts
 
 ; ---------------------------------------------------------------
-h_int_add:
-        jsr int_arg
+handler_integer_add:
+        jsr integer_argument
         bcc :+
         rts
 :
-        jsr int_this_value
+        jsr integer_this_value
         lda zpF
         sta zpSave1
         lda zpF+1
@@ -298,19 +298,19 @@ h_int_add:
         eor zpE+1
         and zpC
         and #$80
-        bne ha_over
-        jsr int_result
-ha_done:
+        bne handler_integer_add_overflow
+        jsr integer_result
+handler_integer_add_done:
         rts
-ha_over:
+handler_integer_add_overflow:
         jmp error_overflow
 
-h_int_sub:
-        jsr int_arg
+handler_integer_subtract:
+        jsr integer_argument
         bcc :+
         rts
 :
-        jsr int_this_value
+        jsr integer_this_value
         lda zpF
         sta zpSave1
         lda zpF+1
@@ -333,27 +333,27 @@ h_int_sub:
         eor zpE+1
         and zpC
         and #$80
-        bne hs_over
-        jsr int_result
-hs_done:
+        bne handler_integer_subtract_overflow
+        jsr integer_result
+handler_integer_subtract_done:
         rts
-hs_over:
+handler_integer_subtract_overflow:
         jmp error_overflow
 
-h_int_mul:
-        jsr int_arg
+handler_integer_multiply:
+        jsr integer_argument
         bcc :+
         rts
 :
-        jsr int_this_value
+        jsr integer_this_value
         lda #0
         sta zpTmp
         lda zpE+1
         eor zpF+1
-        bpl hm_sign
+        bpl handler_integer_multiply_sign
         lda #1
         sta zpTmp
-hm_sign:
+handler_integer_multiply_sign:
         lda zpE
         sta zpA
         lda zpE+1
@@ -362,25 +362,25 @@ hm_sign:
         sta zpB
         lda zpF+1
         sta zpB+1
-        jsr abs_a
-        jsr abs_b
-        jsr mul16u
+        jsr absolute_a
+        jsr absolute_b
+        jsr multiply_unsigned16
         lda zpD
         ora zpD+1
-        bne hm_over
+        bne handler_integer_multiply_overflow
         lda zpTmp
-        bne hm_neg
+        bne handler_integer_multiply_negate
         lda zpC+1
-        bmi hm_over
-        jmp hm_make
-hm_neg:
+        bmi handler_integer_multiply_overflow
+        jmp handler_integer_multiply_make_result
+handler_integer_multiply_negate:
         lda zpC+1
         cmp #$80
-        bcc hm_neg2
-        bne hm_over
+        bcc handler_integer_multiply_negate_again
+        bne handler_integer_multiply_overflow
         lda zpC
-        bne hm_over
-hm_neg2:
+        bne handler_integer_multiply_overflow
+handler_integer_multiply_negate_again:
         sec
         lda #0
         sbc zpC
@@ -388,46 +388,46 @@ hm_neg2:
         lda #0
         sbc zpC+1
         sta zpC+1
-hm_make:
+handler_integer_multiply_make_result:
         lda zpC
         sta zpE
         lda zpC+1
         sta zpE+1
-        jsr int_result
-hm_done:
+        jsr integer_result
+handler_integer_multiply_done:
         rts
-hm_over:
+handler_integer_multiply_overflow:
         jmp error_overflow
 
-h_int_div:
-        jsr int_arg
+handler_integer_divide:
+        jsr integer_argument
         bcc :+
         rts
 :
-        jsr int_this_value
+        jsr integer_this_value
         lda zpF
         ora zpF+1
-        beq hd_zero
+        beq handler_integer_divide_by_zero
         lda zpE+1
         cmp #$80
-        bne hd_calc
+        bne handler_integer_divide_calculate
         lda zpE
-        bne hd_calc
+        bne handler_integer_divide_calculate
         lda zpF+1
         cmp #$ff
-        bne hd_calc
+        bne handler_integer_divide_calculate
         lda zpF
         cmp #$ff
-        beq hd_over
-hd_calc:
+        beq handler_integer_divide_overflow
+handler_integer_divide_calculate:
         lda #0
         sta zpTmp
         lda zpE+1
         eor zpF+1
-        bpl hd_sign
+        bpl handler_integer_divide_sign
         lda #1
         sta zpTmp
-hd_sign:
+handler_integer_divide_sign:
         lda zpE
         sta zpA
         lda zpE+1
@@ -436,11 +436,11 @@ hd_sign:
         sta zpB
         lda zpF+1
         sta zpB+1
-        jsr abs_a
-        jsr abs_b
-        jsr divmod16u
+        jsr absolute_a
+        jsr absolute_b
+        jsr divide_modulo_unsigned16
         lda zpTmp
-        beq hd_store
+        beq handler_integer_divide_store
         sec
         lda #0
         sbc zpC
@@ -448,37 +448,37 @@ hd_sign:
         lda #0
         sbc zpC+1
         sta zpC+1
-hd_store:
+handler_integer_divide_store:
         lda zpC
         sta zpE
         lda zpC+1
         sta zpE+1
-        jsr int_result
-hd_done:
+        jsr integer_result
+handler_integer_divide_done:
         rts
-hd_zero:
-        jmp error_div_zero
-hd_over:
+handler_integer_divide_by_zero:
+        jmp error_divide_by_zero
+handler_integer_divide_overflow:
         jmp error_overflow
 
-h_int_rem:
-        jsr int_arg
+handler_integer_remainder:
+        jsr integer_argument
         bcc :+
         rts
 :
-        jsr int_this_value
+        jsr integer_this_value
         lda zpF
         ora zpF+1
-        beq hr_zero
+        beq handler_integer_remainder_by_zero
         lda #0
         sta zpTmp
         lda zpE+1
-        bmi hr_negdividend
-        jmp hr_calc
-hr_negdividend:
+        bmi handler_integer_remainder_negative_dividend
+        jmp handler_integer_remainder_calculate
+handler_integer_remainder_negative_dividend:
         lda #1
         sta zpTmp
-hr_calc:
+handler_integer_remainder_calculate:
         lda zpE
         sta zpA
         lda zpE+1
@@ -487,15 +487,15 @@ hr_calc:
         sta zpB
         lda zpF+1
         sta zpB+1
-        jsr abs_a
-        jsr abs_b
-        jsr divmod16u
+        jsr absolute_a
+        jsr absolute_b
+        jsr divide_modulo_unsigned16
         lda zpD
         sta zpE
         lda zpD+1
         sta zpE+1
         lda zpTmp
-        beq hr_store
+        beq handler_integer_remainder_store
         sec
         lda #0
         sbc zpE
@@ -503,58 +503,58 @@ hr_calc:
         lda #0
         sbc zpE+1
         sta zpE+1
-hr_store:
-        jsr int_result
-hr_done:
+handler_integer_remainder_store:
+        jsr integer_result
+handler_integer_remainder_done:
         rts
-hr_zero:
-        jmp error_div_zero
+handler_integer_remainder_by_zero:
+        jmp error_divide_by_zero
 
-h_int_compare:
-        jsr int_arg
+handler_integer_compare:
+        jsr integer_argument
         bcc :+
         rts
 :
-        jsr int_this_value
+        jsr integer_this_value
         lda zpE+1
         eor #$80
         sta zpC
         lda zpF+1
         eor #$80
         cmp zpC
-        bcc hc_greater
-        bne hc_less
+        bcc handler_integer_compare_greater
+        bne handler_integer_compare_less
         lda zpE
         cmp zpF
-        bcc hc_less
-        bne hc_greater
+        bcc handler_integer_compare_less
+        bne handler_integer_compare_greater
         lda #0
         sta zpE
         sta zpE+1
-        jmp hc_nstore
-hc_less:
+        jmp handler_integer_compare_store_negative_result
+handler_integer_compare_less:
         lda #$ff
         sta zpE
         sta zpE+1
-        jmp hc_nstore
-hc_greater:
+        jmp handler_integer_compare_store_negative_result
+handler_integer_compare_greater:
         lda #1
         sta zpE
         lda #0
         sta zpE+1
-hc_nstore:
-        jmp int_result
-hc_ndone:
+handler_integer_compare_store_negative_result:
+        jmp integer_result
+handler_integer_compare_done:
         rts
 
-h_int_tostring:
-        jsr int_this_value
-        jmp int16_to_string
+handler_integer_to_string:
+        jsr integer_this_value
+        jmp integer16_to_string
 
 ; ---------------------------------------------------------------
-abs_a:
+absolute_a:
         lda zpA+1
-        bpl aa_done
+        bpl absolute_a_done
         sec
         lda #0
         sbc zpA
@@ -562,12 +562,12 @@ abs_a:
         lda #0
         sbc zpA+1
         sta zpA+1
-aa_done:
+absolute_a_done:
         rts
 
-abs_b:
+absolute_b:
         lda zpB+1
-        bpl ab_done
+        bpl absolute_b_done
         sec
         lda #0
         sbc zpB
@@ -575,11 +575,11 @@ abs_b:
         lda #0
         sbc zpB+1
         sta zpB+1
-ab_done:
+absolute_b_done:
         rts
 
 ; ---------------------------------------------------------------
-h_class_getname:
+handler_class_get_name:
         jsr span_get_this
         lda zpA
         sta zpPtr
@@ -598,56 +598,56 @@ h_class_getname:
         sta zpCount+1
         jmp make_string
 
-h_class_tostring:
-        jmp h_class_getname
+handler_class_to_string:
+        jmp handler_class_get_name
 
 ; ---------------------------------------------------------------
 ; Carry set when argument 0 is an array (already written to the console).
-console_array_arg:
-        jsr arg0
-        bcs ca_no
+console_array_argument:
+        jsr argument_zero
+        bcs console_array_argument_no
         lda zpArg
         sta zpThis
         lda zpArg+1
         sta zpThis+1
         jsr this_is_array
-        bcc ca_no
+        bcc console_array_argument_no
         jmp print_object
-ca_no:
+console_array_argument_no:
         clc
         rts
 
-h_console_print:
-        jsr console_array_arg
-        bcs hcp_ret
-        jsr str_arg
-        bcs hcp_ret
+handler_console_print:
+        jsr console_array_argument
+        bcs handler_console_print_return
+        jsr string_argument
+        bcs handler_console_print_return
         jsr print_bytes
-hcp_ret:
+handler_console_print_return:
         jmp return_console
 
-h_console_printline:
-        jsr console_array_arg
-        bcs hcpl_ret
-        jsr str_arg
-        bcs hcpl_ret
+handler_console_print_line:
+        jsr console_array_argument
+        bcs handler_console_print_line_return
+        jsr string_argument
+        bcs handler_console_print_line_return
         jsr print_bytes
         lda #$0d
         jsr console_write
-hcpl_ret:
+handler_console_print_line_return:
         jmp return_console
 
 return_console:
         lda #<console_class
         ldx #>console_class
-        jmp class_obj_of
+        jmp class_object_of
 
 ; ---------------------------------------------------------------
-h_error_getmessage:
+handler_error_get_message:
         jsr span_get_this
         jmp make_string
 
-h_error_tostring:
+handler_error_to_string:
         jsr span_get_this
         lda zpA
         sta zpSave1
@@ -664,30 +664,30 @@ h_error_tostring:
         lda zpSave2+1
         adc #0
         sta zpCount+1
-        jsr alloc_bytes
-        bcc her_have
-        jmp error_oom
-her_have:
+        jsr allocate_bytes
+        bcc handler_error_to_string_have_memory
+        jmp error_out_of_memory
+handler_error_to_string_have_memory:
         lda #<string_class
         ldx #>string_class
-        jsr obj_new
-        bcc her_obj
-        jmp error_oom
-her_obj:
+        jsr object_new
+        bcc handler_error_to_string_have_object
+        jmp error_out_of_memory
+handler_error_to_string_have_object:
         jsr set_span
         lda zpC
         sta zpPtr
         lda zpC+1
         sta zpPtr+1
-        lda #<et_prefix
+        lda #<error_text_prefix
         sta zpA
-        lda #>et_prefix
+        lda #>error_text_prefix
         sta zpA+1
         lda #7
         sta zpCount
         lda #0
         sta zpCount+1
-        jsr mem_copy
+        jsr memory_copy
         lda zpSave1
         sta zpA
         lda zpSave1+1
@@ -696,6 +696,6 @@ her_obj:
         sta zpCount
         lda zpSave2+1
         sta zpCount+1
-        jmp mem_copy
+        jmp memory_copy
 
-et_prefix:      .byte "error: ", 0
+error_text_prefix:      .byte "error: ", 0

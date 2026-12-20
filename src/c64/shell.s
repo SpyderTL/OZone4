@@ -4,7 +4,7 @@
 
 .export shell_run, shell_loop
 
-.import console_write, eval_line, obj_tostring, kb_poll, class_list
+.import console_write, evaluate_line, object_to_string, keyboard_poll, class_list
 .import string_class, integer16_class
 .import print_object
 
@@ -12,7 +12,7 @@ shell_run:
         jsr new_prompt
 
 shell_loop:
-        jsr kb_get
+        jsr keyboard_get
         cmp #KEY_NONE
         beq shell_loop
         cmp #$0d
@@ -64,7 +64,7 @@ do_up:
         cmp zpHistCount
         bcs shell_loop          ; no older line
         inc zpHistSel
-        jsr hist_show
+        jsr history_show
         jmp shell_loop
 
 do_down:
@@ -77,9 +77,9 @@ do_down:
 :
         dec zpHistSel
         bne :+
-        jmp hist_clear          ; back at the end: clear the line
+        jmp history_clear          ; back at the end: clear the line
 :
-        jsr hist_show
+        jsr history_show
         jmp shell_loop
 
 ; Tab on a blank line: list the class names, then a new prompt.
@@ -96,7 +96,7 @@ do_tab_empty:
         sta zpPtr+1
         lda #0
         sta zpSave2            ; 0 = first name on the line
-te_loop:
+tab_empty_loop:
         ldy #0
         lda (zpPtr),y
         sta zpC
@@ -104,12 +104,12 @@ te_loop:
         lda (zpPtr),y
         sta zpC+1
         ora zpC
-        beq te_done
+        beq tab_empty_done
         lda zpSave2
-        beq te_noname
+        beq tab_empty_no_name
         lda #' '
         jsr console_write
-te_noname:
+tab_empty_no_name:
         lda #1
         sta zpSave2
         ldy #CLS_NAME
@@ -121,17 +121,17 @@ te_noname:
         ldy #CLS_NAMELEN
         lda (zpC),y
         sta zpSave1
-te_name:
+tab_empty_name:
         ldy #0
         lda (zpA),y
         jsr console_write
         PTR_INC zpA
         dec zpSave1
-        bne te_name
+        bne tab_empty_name
         PTR_INC zpPtr
         PTR_INC zpPtr
-        jmp te_loop
-te_done:
+        jmp tab_empty_loop
+tab_empty_done:
         lda #$0d
         jsr console_write
         jmp new_prompt
@@ -140,12 +140,12 @@ te_done:
 tab_method_check:
         lda zpLineLen
         cmp #2
-        bcc tmc_no
+        bcc method_check_not_found
         ldy zpLineLen
         dey
         lda LINEBUF,y
         cmp #'.'
-        bne tmc_no
+        bne method_check_not_found
         lda zpLineLen
         sec
         sbc #1
@@ -154,7 +154,7 @@ tab_method_check:
         sta zpPtr
         lda #>class_list
         sta zpPtr+1
-tmc_cls:
+method_check_class_loop:
         ldy #0
         lda (zpPtr),y
         sta zpB
@@ -162,11 +162,11 @@ tmc_cls:
         lda (zpPtr),y
         sta zpB+1
         ora zpB
-        beq tmc_no
+        beq method_check_not_found
         ldy #CLS_NAMELEN
         lda (zpB),y
         cmp zpSave1
-        bne tmc_next
+        bne method_check_next
         ldy #CLS_NAME
         lda (zpB),y
         sta zpC
@@ -174,28 +174,28 @@ tmc_cls:
         lda (zpB),y
         sta zpC+1
         ldx #0
-tmc_cmp:
+method_check_compare:
         cpx zpSave1
-        beq tmc_found
+        beq method_check_found
         lda LINEBUF,x
-        jsr fold_char
+        jsr fold_character
         sta zpA
         ldy #0
         lda (zpC),y
-        jsr fold_char
+        jsr fold_character
         cmp zpA
-        bne tmc_next
+        bne method_check_next
         PTR_INC zpC
         inx
-        jmp tmc_cmp
-tmc_next:
+        jmp method_check_compare
+method_check_next:
         PTR_INC zpPtr
         PTR_INC zpPtr
-        jmp tmc_cls
-tmc_found:
+        jmp method_check_class_loop
+method_check_found:
         jmp tab_methods
-tmc_no:
-        jmp tab_meth_check
+method_check_not_found:
+        jmp tab_method_completion_check
 
 ; Move to a new line, list the static methods of class zpB, then redraw
 ; the command line below the list.
@@ -209,22 +209,22 @@ tab_methods:
         lda (zpB),y
         sta zpPtr+1
         ora zpPtr
-        beq tmth_redraw
+        beq method_list_redraw
         lda #0
         sta zpSave1            ; 0 = first method on the line
-tmth_loop:
+method_list_loop:
         ldy #ME_NAME
         lda (zpPtr),y
         sta zpC
         iny
         lda (zpPtr),y
         ora zpC
-        beq tmth_redraw
+        beq method_list_redraw
         lda zpSave1
-        beq tmth_noname
+        beq method_list_no_name
         lda #' '
         jsr console_write
-tmth_noname:
+method_list_no_name:
         lda #1
         sta zpSave1
         ldy #ME_NAME
@@ -236,21 +236,21 @@ tmth_noname:
         ldy #ME_LEN
         lda (zpPtr),y
         sta zpSave2
-tmth_name:
+method_list_name:
         ldy #0
         lda (zpA),y
         jsr console_write
         PTR_INC zpA
         dec zpSave2
-        bne tmth_name
+        bne method_list_name
         lda zpPtr
         clc
         adc #ME_SIZE
         sta zpPtr
-        bcc tmth_loop
+        bcc method_list_loop
         inc zpPtr+1
-        jmp tmth_loop
-tmth_redraw:
+        jmp method_list_loop
+method_list_redraw:
         lda #$0d
         jsr console_write
         lda zpY
@@ -259,36 +259,36 @@ tmth_redraw:
         jsr console_write
         lda #0
         sta zpSave2
-tmth_print:
+method_list_print:
         ldx zpSave2
         cpx zpLineLen
-        beq tmth_done
+        beq method_list_done
         lda LINEBUF,x
         jsr console_write
         inc zpSave2
-        jmp tmth_print
-tmth_done:
+        jmp method_list_print
+method_list_done:
         jmp shell_loop
 
 ; Partial method name after a '.': complete it from the method names of
 ; the receiver and cycle through the matches.  Case is not significant.
-tab_meth_check:
+tab_method_completion_check:
         lda zpmLen
         beq :+
-        jmp tmc2_scan_start
+        jmp method_scan_start
 :
         ; fresh: find the dot
         ldx #0
-mf_dot:
+method_find_dot:
         cpx zpLineLen
         bne :+
-        jmp mf_fallback
+        jmp method_find_fallback
 :       lda LINEBUF,x
         cmp #'.'
-        beq mf_have
+        beq method_find_have_dot
         inx
-        jmp mf_dot
-mf_have:
+        jmp method_find_dot
+method_find_have_dot:
         stx zpmDot
         lda zpLineLen
         sec
@@ -296,19 +296,19 @@ mf_have:
         sec
         sbc #1
         bne :+
-        jmp mf_fallback        ; nothing typed after the dot
+        jmp method_find_fallback        ; nothing typed after the dot
 :       sta zpmLen
         ; the prefix must be made of name characters
         ldy zpmDot
         ldx zpmLen
-mf_chk:
+method_find_check_prefix:
         iny
         lda LINEBUF,y
-        jsr mc_name_char
+        jsr name_character
         bcs :+
-        jmp mf_fallback
+        jmp method_find_fallback
 :       dex
-        bne mf_chk
+        bne method_find_check_prefix
         ; is the receiver a class name?
         lda #<class_list
         sta zpPtr
@@ -316,7 +316,7 @@ mf_chk:
         sta zpPtr+1
         lda #0
         sta zpSave2            ; class index
-mf_cls:
+method_find_class_loop:
         ldy #0
         lda (zpPtr),y
         sta zpB
@@ -324,13 +324,13 @@ mf_cls:
         lda (zpPtr),y
         sta zpB+1
         ora zpB
-        beq mf_notclass
+        beq method_find_not_class
         ldy #CLS_NAMELEN
         lda (zpB),y
         cmp zpmDot
-        beq mf_clscmp
-        jmp mf_clsnext
-mf_clscmp:
+        beq method_find_class_compare
+        jmp method_find_class_next
+method_find_class_compare:
         ldy #CLS_NAME
         lda (zpB),y
         sta zpA
@@ -338,72 +338,72 @@ mf_clscmp:
         lda (zpB),y
         sta zpA+1
         ldx #0
-mf_cloop:
+method_find_class_compare_loop:
         cpx zpmDot
-        beq mf_classfound
+        beq method_find_class_found
         lda LINEBUF,x
-        jsr fold_char
+        jsr fold_character
         sta zpD
         ldy #0
         lda (zpA),y
-        jsr fold_char
+        jsr fold_character
         cmp zpD
-        bne mf_clsdiff
+        bne method_find_class_different
         PTR_INC zpA
         inx
-        jmp mf_cloop
-mf_clsdiff:
-        jmp mf_clsnext
-mf_clsnext:
+        jmp method_find_class_compare_loop
+method_find_class_different:
+        jmp method_find_class_next
+method_find_class_next:
         PTR_INC zpPtr
         PTR_INC zpPtr
         inc zpSave2
-        jmp mf_cls
-mf_classfound:
+        jmp method_find_class_loop
+method_find_class_found:
         lda #1
         sta zpmMode
         lda zpSave2
         sta zpmPos
         lda #0
         sta zpmOff
-        jmp tmc2_scan_start
-mf_notclass:
+        jmp method_scan_start
+method_find_not_class:
         ; string literal: "...."
         lda LINEBUF
         cmp #'"'
-        bne mf_num
+        bne method_find_number
         ldy zpmDot
         dey
         lda LINEBUF,y
         cmp #'"'
-        beq mf_string
-        jmp mf_num
-mf_string:
+        beq method_find_string
+        jmp method_find_number
+method_find_string:
         lda #<string_class
         ldx #>string_class
-        jmp mf_idx
-mf_num:
+        jmp method_find_index
+method_find_number:
         lda LINEBUF
         cmp #'-'
-        beq mf_integer
+        beq method_find_integer
         sec
         sbc #'0'
-        bcc mf_unknown
+        bcc method_find_unknown
         cmp #10
-        bcs mf_unknown
-mf_integer:
+        bcs method_find_unknown
+method_find_integer:
         lda #<integer16_class
         ldx #>integer16_class
-        jmp mf_idx
-mf_unknown:
+        jmp method_find_index
+method_find_unknown:
         lda #3
         sta zpmMode
         lda #0
         sta zpmPos
         sta zpmOff
-        jmp tmc2_scan_start
+        jmp method_scan_start
 ; Find the class at pointer A/X in class_list: index returned, mode 2 set.
-mf_idx:
+method_find_index:
         sta zpA
         stx zpA+1
         lda #<class_list
@@ -411,41 +411,41 @@ mf_idx:
         lda #>class_list
         sta zpPtr+1
         ldx #0
-mf_idxloop:
+method_find_index_loop:
         ldy #0
         lda (zpPtr),y
         cmp zpA
-        bne mf_idxnext
+        bne method_find_index_next
         iny
         lda (zpPtr),y
         cmp zpA+1
-        beq mf_idxfound
-mf_idxnext:
+        beq method_find_index_found
+method_find_index_next:
         PTR_INC zpPtr
         PTR_INC zpPtr
         inx
-        jmp mf_idxloop
-mf_idxfound:
+        jmp method_find_index_loop
+method_find_index_found:
         lda #2
         sta zpmMode
         stx zpmPos
         lda #0
         sta zpmOff
-        jmp tmc2_scan_start
-mf_fallback:
+        jmp method_scan_start
+method_find_fallback:
         jmp do_tab_text
 
 ; Scan method tables from state zpmPos/zpmOff for a name that starts with
 ; the zpmLen prefix; on a match, put the full method name in the line.
-tmc2_scan_start:
+method_scan_start:
         jsr tab_count
         sta zpCount            ; number of classes
         lda #128
         sta zpD                ; steps left
-tmc2_try:
+method_scan_try:
         lda zpD
         bne :+
-        jmp tmc2_fail
+        jmp method_scan_fail
 :       dec zpD
         lda zpmPos
         asl a
@@ -465,9 +465,9 @@ tmc2_try:
         cmp #1
         bne :+
         ldy #CLS_SMETH
-        jmp tmc2_gettab
+        jmp method_scan_get_table
 :       ldy #CLS_IMETH
-tmc2_gettab:
+method_scan_get_table:
         ; table pointer for the class
         lda (zpB),y
         sta zpPtr
@@ -477,7 +477,7 @@ tmc2_gettab:
         lda zpPtr
         ora zpPtr+1
         bne :+
-        jmp tmc2_advance
+        jmp method_scan_advance
 :       lda zpPtr
         clc
         adc zpmOff
@@ -492,28 +492,28 @@ tmc2_gettab:
         lda (zpPtr),y
         ora zpC
         bne :+
-        jmp tmc2_endtable
-:       jsr meth_match
+        jmp method_scan_end_table
+:       jsr method_match
         bcc :+
-        jmp tmc2_found
+        jmp method_scan_found
 :       lda zpmOff
         clc
         adc #ME_SIZE
         sta zpmOff
-        jmp tmc2_try
-tmc2_endtable:
+        jmp method_scan_try
+method_scan_end_table:
         lda zpmMode
         cmp #3
         beq :+
         lda zpmOff
         bne :+
-        jmp tmc2_fail
+        jmp method_scan_fail
 :       lda zpmMode
         cmp #3
         beq :+
         lda #0
         sta zpmOff             ; wrap within the one table
-        jmp tmc2_try
+        jmp method_scan_try
 :       ; end of a table in the all-classes scan: go to the next class
         inc zpmPos
         lda zpmPos
@@ -523,12 +523,12 @@ tmc2_endtable:
         sta zpmPos
 :       lda #0
         sta zpmOff
-        jmp tmc2_try
-tmc2_advance:
+        jmp method_scan_try
+method_scan_advance:
         lda zpmMode
         cmp #3
         beq :+
-        jmp tmc2_fail
+        jmp method_scan_fail
 :       inc zpmPos
         lda zpmPos
         cmp zpCount
@@ -537,8 +537,8 @@ tmc2_advance:
         sta zpmPos
 :       lda #0
         sta zpmOff
-        jmp tmc2_try
-tmc2_found:
+        jmp method_scan_try
+method_scan_found:
         lda zpLineLen
         sta zpSave1            ; old length, for the redraw
         lda zpmOff
@@ -562,47 +562,47 @@ tmc2_found:
         ldx zpmDot
         inx
         ldy #0
-tmc2_cp:
+method_scan_copy:
         lda zpC
-        beq tmc2_cpdone
+        beq method_scan_copy_done
         lda (zpA),y
         sta LINEBUF,x
         PTR_INC zpA
         inx
         dec zpC
-        jmp tmc2_cp
-tmc2_cpdone:
+        jmp method_scan_copy
+method_scan_copy_done:
         lda #0
         sta LINEBUF,x
         jsr draw_line
         jmp shell_loop
-tmc2_fail:
+method_scan_fail:
         jmp shell_loop
 
 ; Carry set when A can be part of a name (letter or digit).
-mc_name_char:
+name_character:
         cmp #'0'
-        bcc mnc_no
+        bcc name_character_no
         cmp #'9'+1
-        bcc mnc_yes
+        bcc name_character_yes
         cmp #'A'
-        bcc mnc_no
+        bcc name_character_no
         cmp #'Z'+1
-        bcc mnc_yes
+        bcc name_character_yes
         cmp #'a'
-        bcc mnc_no
+        bcc name_character_no
         cmp #'z'+1
-        bcc mnc_yes
-mnc_no:
+        bcc name_character_yes
+name_character_no:
         clc
         rts
-mnc_yes:
+name_character_yes:
         sec
         rts
 
 ; Carry set when the method at zpPtr starts with the zpmLen prefix at
 ; LINEBUF + zpmDot + 1 (case is not significant).
-meth_match:
+method_match:
         ldy #ME_LEN
         lda (zpPtr),y
         cmp zpmLen
@@ -625,17 +625,17 @@ meth_match:
         sta zpE+1
         ldy #0
         ldx zpmLen
-mm_loop:
+method_match_loop:
         lda (zpE),y
-        jsr fold_char
+        jsr fold_character
         sta zpB
         lda (zpA),y
-        jsr fold_char
+        jsr fold_character
         cmp zpB
         bne :+
         iny
         dex
-        bne mm_loop
+        bne method_match_loop
         sec
         rts
 :       clc
@@ -646,17 +646,17 @@ do_tab_text:
         jsr tab_count
         sta zpC                ; number of classes
         lda zpTabLen
-        bne tt_start
+        bne tab_text_start
         lda zpLineLen
         sta zpTabLen           ; the prefix is what the user typed
         lda zpC
         sec
         sbc #1
         sta zpTabPos           ; so the first candidate is index 0
-tt_start:
+tab_text_start:
         lda zpC
         sta zpD                ; candidates left
-tt_loop:
+tab_text_loop:
         lda zpTabPos
         clc
         adc #1
@@ -664,12 +664,12 @@ tt_loop:
         bcc :+
         lda #0
 :       sta zpTabPos
-        jsr tt_match
-        bcs tt_found
+        jsr tab_text_match
+        bcs tab_text_found
         dec zpD
-        bne tt_loop
+        bne tab_text_loop
         jmp shell_loop         ; no match: keep the line
-tt_found:
+tab_text_found:
         jmp tab_complete
 
 ; A = number of classes in class_list.
@@ -679,24 +679,24 @@ tab_count:
         lda #>class_list
         sta zpPtr+1
         ldx #0
-tc_loop:
+tab_count_loop:
         ldy #0
         lda (zpPtr),y
         sta zpB
         iny
         lda (zpPtr),y
         ora zpB
-        beq tc_done
+        beq tab_count_done
         inx
         PTR_INC zpPtr
         PTR_INC zpPtr
-        jmp tc_loop
-tc_done:
+        jmp tab_count_loop
+tab_count_done:
         txa
         rts
 
 ; Carry set when the class at zpTabPos starts with the zpTabLen prefix.
-tt_match:
+tab_text_match:
         lda zpTabPos
         asl a
         clc
@@ -714,7 +714,7 @@ tt_match:
         ldy #CLS_NAMELEN
         lda (zpB),y
         cmp zpTabLen
-        bcc tm_no
+        bcc tab_text_match_no
         ldy #CLS_NAME
         lda (zpB),y
         sta zpPtr
@@ -722,35 +722,35 @@ tt_match:
         lda (zpB),y
         sta zpPtr+1
         ldx #0
-tm_loop:
+tab_text_match_loop:
         cpx zpTabLen
-        beq tm_yes
+        beq tab_text_match_yes
         lda LINEBUF,x
-        jsr fold_char
+        jsr fold_character
         sta zpA
         ldy #0
         lda (zpPtr),y
-        jsr fold_char
+        jsr fold_character
         cmp zpA
-        bne tm_no
+        bne tab_text_match_no
         PTR_INC zpPtr
         inx
-        jmp tm_loop
-tm_yes:
+        jmp tab_text_match_loop
+tab_text_match_yes:
         sec
         rts
-tm_no:
+tab_text_match_no:
         clc
         rts
 
 ; Change a lower case letter in A to upper case.
-fold_char:
+fold_character:
         cmp #'a'
-        bcc fc_done
+        bcc fold_character_done
         cmp #'z'+1
-        bcs fc_done
+        bcs fold_character_done
         and #$df
-fc_done:
+fold_character_done:
         rts
 
 ; Put the full name of the class at zpTabPos in the line and redraw it.
@@ -781,16 +781,16 @@ tab_complete:
         lda (zpB),y
         sta zpLineLen
         ldx #0
-tf_copy:
+tab_complete_copy:
         cpx zpLineLen
-        beq tf_done
+        beq tab_complete_done
         ldy #0
         lda (zpPtr),y
         sta LINEBUF,x
         PTR_INC zpPtr
         inx
-        jmp tf_copy
-tf_done:
+        jmp tab_complete_copy
+tab_complete_done:
         lda #0
         sta LINEBUF,x
         jsr draw_line
@@ -806,11 +806,11 @@ draw_line:
         clc
         adc #1
         sta zpSave1
-dl_blank:
+draw_line_blank:
         lda #' '
         jsr console_write
         dec zpSave1
-        bne dl_blank
+        bne draw_line_blank
         lda zpLineRow
         sta zpY
         lda #0
@@ -819,22 +819,22 @@ dl_blank:
         jsr console_write
         lda #0
         sta zpSave2
-dl_print:
+draw_line_print:
         ldx zpSave2
         cpx zpLineLen
-        beq dl_done
+        beq draw_line_done
         lda LINEBUF,x
         jsr console_write
         inc zpSave2
-        jmp dl_print
-dl_done:
+        jmp draw_line_print
+draw_line_done:
         rts
 
 do_enter:
         lda #$0d
         jsr console_write
-        jsr hist_add
-        jsr eval_line
+        jsr history_add
+        jsr evaluate_line
         lda zpResult
         sta zpThis
         lda zpResult+1
@@ -887,15 +887,15 @@ new_prompt:
 ; Command history.  Entries live at HISTBUF: length byte, then text.
 
 ; A = slot (0..7).  Out: zpPtr = HISTBUF + slot*128.
-hist_slotptr:
+history_slot_pointer:
         lsr a                   ; carry = slot bit 0, A = slot / 2
         sta zpPtr+1
         lda #0
         sta zpPtr
-        bcc hs_even
+        bcc history_slot_even
         lda #$80
         sta zpPtr
-hs_even:
+history_slot_even:
         lda zpPtr+1
         clc
         adc #>HISTBUF
@@ -903,40 +903,40 @@ hs_even:
         rts
 
 ; Add the current line to the history.  Skip empty lines and repeats.
-hist_add:
+history_add:
         lda zpLineLen
         bne :+
-        jmp ha_done
+        jmp history_add_done
 :
         lda zpHistCount
-        beq ha_store
+        beq history_add_store
         sec
         sbc #1
-        jsr hist_slotptr
+        jsr history_slot_pointer
         ldy #0
         lda (zpPtr),y
         cmp zpLineLen
         beq :+
-        jmp ha_full
+        jmp history_add_full
 :
         PTR_INC zpPtr
         ldy #0
-ha_cmp:
+history_add_compare:
         cpy zpLineLen
         bne :+
-        jmp ha_done             ; same as the newest entry
+        jmp history_add_done             ; same as the newest entry
 :
         lda LINEBUF,y
         cmp (zpPtr),y
         beq :+
-        jmp ha_full
+        jmp history_add_full
 :
         iny
-        bne ha_cmp
-ha_full:
+        bne history_add_compare
+history_add_full:
         lda zpHistCount
         cmp #HISTSLOTS
-        bcc ha_store
+        bcc history_add_store
         ; full: move slots 1..7 down by one slot (7 * 128 = 896 bytes)
         lda #<HISTBUF
         sta zpPtr
@@ -950,7 +950,7 @@ ha_full:
         sta zpCount
         lda #$03
         sta zpCount+1
-ha_shift:
+history_add_shift:
         ldy #0
         lda (zpC),y
         sta (zpPtr),y
@@ -959,54 +959,54 @@ ha_shift:
         COUNT_DEC
         lda zpCount
         ora zpCount+1
-        bne ha_shift
+        bne history_add_shift
         lda #HISTSLOTS-1
         sta zpHistCount
-ha_store:
+history_add_store:
         lda zpHistCount
-        jsr hist_slotptr
+        jsr history_slot_pointer
         ldy #0
         lda zpLineLen
         sta (zpPtr),y
         PTR_INC zpPtr
         ldx #0
-ha_st:
+history_add_store_line:
         cpx zpLineLen
-        beq ha_st_done
+        beq history_add_store_line_done
         lda LINEBUF,x
         sta (zpPtr),y
         PTR_INC zpPtr
         inx
-        jmp ha_st
-ha_st_done:
+        jmp history_add_store_line
+history_add_store_line_done:
         inc zpHistCount
-ha_done:
+history_add_done:
         lda #0
         sta zpHistSel
         rts
 
 ; Show the history entry selected by zpHistSel on a new prompt line.
-hist_show:
+history_show:
         lda zpLineLen
         sta zpSave1            ; old length, for erasing
         lda zpHistCount
         sec
         sbc zpHistSel
-        jsr hist_slotptr
+        jsr history_slot_pointer
         ldy #0
         lda (zpPtr),y
         sta zpLineLen
         PTR_INC zpPtr
         ldx #0
-hs_fill:
+history_show_fill:
         cpx zpLineLen
-        beq hs_filled
+        beq history_show_filled
         lda (zpPtr),y
         sta LINEBUF,x
         PTR_INC zpPtr
         inx
-        jmp hs_fill
-hs_filled:
+        jmp history_show_fill
+history_show_filled:
         lda #0
         sta LINEBUF,x
         ; blank the prompt and the old line on the current row
@@ -1018,11 +1018,11 @@ hs_filled:
         clc
         adc #1
         sta zpSave1
-hs_erase:
+history_show_erase:
         lda #' '
         jsr console_write
         dec zpSave1
-        bne hs_erase
+        bne history_show_erase
         ; draw the prompt and the recalled line again
         lda zpLineRow
         sta zpY
@@ -1032,19 +1032,19 @@ hs_erase:
         jsr console_write
         lda #0
         sta zpSave2
-hs_print:
+history_show_print:
         ldx zpSave2
         cpx zpLineLen
-        beq hs_done
+        beq history_show_done
         lda LINEBUF,x
         jsr console_write
         inc zpSave2
-        jmp hs_print
-hs_done:
+        jmp history_show_print
+history_show_done:
         rts
 
 ; Blank the prompt line and show an empty prompt there.
-hist_clear:
+history_clear:
         lda zpLineLen
         clc
         adc #1
@@ -1053,11 +1053,11 @@ hist_clear:
         sta zpY
         lda #0
         sta zpX
-hc_blank:
+history_clear_blank:
         lda #' '
         jsr console_write
         dec zpSave1
-        bne hc_blank
+        bne history_clear_blank
         lda zpLineRow
         sta zpY
         lda #0
@@ -1070,18 +1070,18 @@ hc_blank:
         jmp shell_loop
 
 ; Input character; with DEBUG_INPUT a fixed script is used for testing.
-kb_get:
+keyboard_get:
 .ifdef DEBUG_INPUT
-        ldx dbgpos
-        lda dbgtext,x
-        beq kb_real
-        inc dbgpos
+        ldx debug_position
+        lda debug_text,x
+        beq keyboard_get_real
+        inc debug_position
         rts
-kb_real:
+keyboard_get_real:
 .endif
-        jmp kb_poll
+        jmp keyboard_poll
 
 .ifdef DEBUG_INPUT
-dbgpos:  .byte 0
-dbgtext: .byte "2.Add(3)", $0d, $22, "HELLO", $22, ".Reverse()", $0d, 0
+debug_position:  .byte 0
+debug_text: .byte "2.Add(3)", $0d, $22, "HELLO", $22, ".Reverse()", $0d, 0
 .endif

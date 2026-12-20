@@ -2,18 +2,18 @@
 
 .include "zero.inc"
 
-.export obj_new, alloc_bytes, set_span, mem_copy, str_len
-.export make_string, make_string_z, make_int16, int16_result
-.export int16_to_string, int16_to_decimal, str_to_int16
-.export mul16u, divmod16u, span_get_this, span_get_res, is_error
-.export classes_init, oom_obj
+.export object_new, allocate_bytes, set_span, memory_copy, string_length
+.export make_string, make_string_zero_terminated, make_integer16, integer16_result
+.export integer16_to_string, integer16_to_decimal, string_to_integer16
+.export multiply_unsigned16, divide_modulo_unsigned16, span_get_this, span_get_result, is_error
+.export classes_initialize, out_of_memory_object
 
 .import string_class, integer16_class, class_class, error_class, class_list
 
-oom_obj:    .res 16
-oom_text:   .byte "Out of memory", 0
+out_of_memory_object:    .res 16
+out_of_memory_text:   .byte "Out of memory", 0
 
-classes_init:
+classes_initialize:
         lda #<CELLBASE
         sta zpHeapCell
         lda #>CELLBASE
@@ -26,7 +26,7 @@ classes_init:
         sta zpPtr
         lda #>class_list
         sta zpPtr+1
-ci_loop:
+classes_initialize_loop:
         ldy #0
         lda (zpPtr),y
         sta zpB
@@ -34,11 +34,11 @@ ci_loop:
         lda (zpPtr),y
         sta zpB+1
         ora zpB
-        beq prepare_oom
+        beq prepare_out_of_memory
         lda #<class_class
         ldx #>class_class
-        jsr obj_new
-        bcs prepare_oom
+        jsr object_new
+        bcs prepare_out_of_memory
         lda zpB
         sta zpC
         lda zpB+1
@@ -58,14 +58,14 @@ ci_loop:
         clc
         adc #2
         sta zpPtr
-        bcc ci_loop
+        bcc classes_initialize_loop
         inc zpPtr+1
-        jmp ci_loop
+        jmp classes_initialize_loop
 
-prepare_oom:
-        lda #<oom_obj
+prepare_out_of_memory:
+        lda #<out_of_memory_object
         sta zpResult
-        lda #>oom_obj
+        lda #>out_of_memory_object
         sta zpResult+1
         ldy #OBJ_CLASS
         lda #<error_class
@@ -73,9 +73,9 @@ prepare_oom:
         iny
         lda #>error_class
         sta (zpResult),y
-        lda #<oom_text
+        lda #<out_of_memory_text
         sta zpC
-        lda #>oom_text
+        lda #>out_of_memory_text
         sta zpC+1
         lda #13
         sta zpCount
@@ -84,17 +84,17 @@ prepare_oom:
         jmp set_span
 
 ; A/X = class pointer. Out: zpResult, carry set when the heap is full.
-obj_new:
+object_new:
         sta zpClass
         stx zpClass+1
         lda zpHeapCell+1
         cmp #>CELLEND
-        bcc on_ok
-        bne on_fail
+        bcc object_new_ok
+        bne object_new_fail
         lda zpHeapCell
         cmp #<CELLEND
-        bcs on_fail
-on_ok:
+        bcs object_new_fail
+object_new_ok:
         lda zpHeapCell
         sta zpResult
         lda zpHeapCell+1
@@ -114,23 +114,23 @@ on_ok:
         sta (zpResult),y
         lda #0
         ldy #2
-on_zero:
+object_new_clear:
         sta (zpResult),y
         iny
         cpy #OBJ_SIZE
-        bne on_zero
+        bne object_new_clear
         clc
         rts
-on_fail:
-        lda #<oom_obj
+object_new_fail:
+        lda #<out_of_memory_object
         sta zpResult
-        lda #>oom_obj
+        lda #>out_of_memory_object
         sta zpResult+1
         sec
         rts
 
 ; zpCount bytes. Out: zpC = start, carry set when full.
-alloc_bytes:
+allocate_bytes:
         lda zpHeapData
         clc
         adc zpCount
@@ -140,12 +140,12 @@ alloc_bytes:
         sta zpG+1
         lda zpG+1
         cmp #>DATAEND
-        bcc ab_ok
-        bne ab_fail
+        bcc allocate_bytes_ok
+        bne allocate_bytes_fail
         lda zpG
         cmp #<DATAEND
-        bcs ab_fail
-ab_ok:
+        bcs allocate_bytes_fail
+allocate_bytes_ok:
         lda zpHeapData
         sta zpC
         lda zpHeapData+1
@@ -156,7 +156,7 @@ ab_ok:
         sta zpHeapData+1
         clc
         rts
-ab_fail:
+allocate_bytes_fail:
         sec
         rts
 
@@ -175,11 +175,11 @@ set_span:
         sta (zpResult),y
         rts
 
-mem_copy:
+memory_copy:
         lda zpCount
         ora zpCount+1
-        beq mc_done
-mc_loop:
+        beq memory_copy_done
+memory_copy_loop:
         ldy #0
         lda (zpA),y
         sta (zpPtr),y
@@ -188,25 +188,25 @@ mc_loop:
         COUNT_DEC
         lda zpCount
         ora zpCount+1
-        bne mc_loop
-mc_done:
+        bne memory_copy_loop
+memory_copy_done:
         rts
 
-str_len:
+string_length:
         ldy #0
-sl_loop:
+string_length_loop:
         lda (zpA),y
-        beq sl_done
+        beq string_length_done
         iny
-        bne sl_loop
-sl_done:
+        bne string_length_loop
+string_length_done:
         tya
         rts
 
 ; zpA = bytes, zpCount = length. Out: zpResult.
 make_string:
-        jsr alloc_bytes
-        bcs ms_fail
+        jsr allocate_bytes
+        bcs make_string_fail
         lda zpC
         sta zpSave1
         lda zpC+1
@@ -219,11 +219,11 @@ make_string:
         sta zpPtr
         lda zpSave1+1
         sta zpPtr+1
-        jsr mem_copy
+        jsr memory_copy
         lda #<string_class
         ldx #>string_class
-        jsr obj_new
-        bcs ms_fail
+        jsr object_new
+        bcs make_string_fail
         lda zpSave1
         sta zpC
         lda zpSave1+1
@@ -233,34 +233,34 @@ make_string:
         lda zpSave2+1
         sta zpCount+1
         jmp set_span
-ms_fail:
+make_string_fail:
         sec
         rts
 
-make_string_z:
-        jsr str_len
+make_string_zero_terminated:
+        jsr string_length
         sta zpCount
         lda #0
         sta zpCount+1
         jmp make_string
 
 ; zpA = value. Out: zpResult Integer16.
-int16_result:
-make_int16:
+integer16_result:
+make_integer16:
         lda zpA
         sta zpSave1
         lda zpA+1
         sta zpSave1+1
         lda #<integer16_class
         ldx #>integer16_class
-        jsr obj_new
-        bcs mi_fail
+        jsr object_new
+        bcs make_integer16_fail
         lda #2
         sta zpCount
         lda #0
         sta zpCount+1
-        jsr alloc_bytes
-        bcs mi_fail
+        jsr allocate_bytes
+        bcs make_integer16_fail
         ldy #0
         lda zpSave1
         sta (zpC),y
@@ -268,21 +268,21 @@ make_int16:
         lda zpSave1+1
         sta (zpC),y
         jmp set_span
-mi_fail:
+make_integer16_fail:
         sec
         rts
 
 ; zpE = value. Out: zpResult String.
-int16_to_string:
+integer16_to_string:
         lda zpE
         sta zpA
         lda zpE+1
         sta zpA+1
-        jsr int16_to_decimal
+        jsr integer16_to_decimal
         jmp make_string
 
 ; zpA = value. Out: zpA = digits, zpCount = length.
-int16_to_decimal:
+integer16_to_decimal:
         lda zpA
         sta zpC
         lda zpA+1
@@ -290,7 +290,7 @@ int16_to_decimal:
         lda #0
         sta zpTmp
         lda zpC+1
-        bpl itd_mag
+        bpl integer16_to_decimal_magnitude
         sec
         lda #0
         sbc zpC
@@ -300,28 +300,28 @@ int16_to_decimal:
         sta zpC+1
         lda #1
         sta zpTmp
-itd_mag:
+integer16_to_decimal_magnitude:
         ldx #0
-itd_loop:
-        jsr div10
+integer16_to_decimal_loop:
+        jsr divide_by_ten
         clc
         adc #'0'
         sta DECBUF+1,x
         inx
         cpx #6
-        bcs itd_rev
+        bcs integer16_to_decimal_reverse
         lda zpC
         ora zpC+1
-        bne itd_loop
-itd_rev:
+        bne integer16_to_decimal_loop
+integer16_to_decimal_reverse:
         stx zpSave2
         lda #1
         sta zpD
         stx zpF
-itd_rloop:
+integer16_to_decimal_reverse_loop:
         lda zpD
         cmp zpF
-        bcs itd_rdone
+        bcs integer16_to_decimal_reverse_done
         ldy zpD
         ldx zpF
         lda DECBUF,y
@@ -332,11 +332,11 @@ itd_rloop:
         sta DECBUF,x
         inc zpD
         dec zpF
-        jmp itd_rloop
-itd_rdone:
+        jmp integer16_to_decimal_reverse_loop
+integer16_to_decimal_reverse_done:
         ldx zpSave2
         lda zpTmp
-        beq itd_pos
+        beq integer16_to_decimal_positive
         lda #'-'
         sta DECBUF
         lda #<DECBUF
@@ -348,7 +348,7 @@ itd_rdone:
         lda #0
         sta zpCount+1
         rts
-itd_pos:
+integer16_to_decimal_positive:
         lda #<(DECBUF+1)
         sta zpA
         lda #>(DECBUF+1)
@@ -358,7 +358,7 @@ itd_pos:
         sta zpCount+1
         rts
 
-div10:
+divide_by_ten:
         txa                     ; keep the caller's X
         pha
         lda #0
@@ -367,7 +367,7 @@ div10:
         sta zpF
         sta zpF+1
         ldx #16
-d10_loop:
+divide_by_ten_loop:
         asl zpF
         rol zpF+1
         asl zpC
@@ -375,11 +375,11 @@ d10_loop:
         rol zpD
         rol zpD+1
         lda zpD+1
-        bne d10_sub
+        bne divide_by_ten_subtract
         lda zpD
         cmp #10
-        bcc d10_next
-d10_sub:
+        bcc divide_by_ten_next
+divide_by_ten_subtract:
         lda zpD
         sec
         sbc #10
@@ -388,9 +388,9 @@ d10_sub:
         sbc #0
         sta zpD+1
         inc zpF
-d10_next:
+divide_by_ten_next:
         dex
-        bne d10_loop
+        bne divide_by_ten_loop
         lda zpF
         sta zpC
         lda zpF+1
@@ -401,7 +401,7 @@ d10_next:
         rts
 
 ; zpA = text, zpCount = length. Out: zpE = value, carry set on error.
-str_to_int16:
+string_to_integer16:
         lda zpA
         sta zpSave1
         lda zpA+1
@@ -415,33 +415,33 @@ str_to_int16:
         sta zpF
         ldy #0
         cpy zpSave2
-        beq si_bad
+        beq string_to_integer16_bad
         lda (zpSave1),y
         cmp #'-'
-        bne si_loop
+        bne string_to_integer16_loop
         lda #1
         sta zpTmp
         iny
-si_loop:
+string_to_integer16_loop:
         cpy zpSave2
-        beq si_done
+        beq string_to_integer16_done
         lda (zpSave1),y
         cmp #'0'
-        bcc si_bad
+        bcc string_to_integer16_bad
         cmp #'9'+1
-        bcs si_bad
+        bcs string_to_integer16_bad
         sec
         sbc #'0'
         sta zpG
         inc zpF
         lda zpE+1
         cmp #$0c
-        bcc si_mul
-        bne si_bad
+        bcc string_to_integer16_multiply
+        bne string_to_integer16_bad
         lda zpE
         cmp #$cd
-        bcs si_bad
-si_mul:
+        bcs string_to_integer16_bad
+string_to_integer16_multiply:
         lda zpE
         sta zpA
         lda zpE+1
@@ -450,7 +450,7 @@ si_mul:
         sta zpB
         lda #0
         sta zpB+1
-        jsr mul16u
+        jsr multiply_unsigned16
         lda zpC
         clc
         adc zpG
@@ -459,19 +459,19 @@ si_mul:
         adc #0
         sta zpE+1
         iny
-        jmp si_loop
-si_done:
+        jmp string_to_integer16_loop
+string_to_integer16_done:
         lda zpF
-        beq si_bad
+        beq string_to_integer16_bad
         lda zpTmp
-        beq si_pos
+        beq string_to_integer16_positive
         lda zpE+1
         cmp #$80
-        bcc si_neg
-        bne si_bad
+        bcc string_to_integer16_negate
+        bne string_to_integer16_bad
         lda zpE
-        bne si_bad
-si_neg:
+        bne string_to_integer16_bad
+string_to_integer16_negate:
         sec
         lda #0
         sbc zpE
@@ -481,27 +481,27 @@ si_neg:
         sta zpE+1
         clc
         rts
-si_pos:
+string_to_integer16_positive:
         lda zpE+1
-        bmi si_bad
+        bmi string_to_integer16_bad
         clc
         rts
-si_bad:
+string_to_integer16_bad:
         sec
         rts
 
 ; zpA * zpB -> zpC (low word), zpD (high word).
-mul16u:
+multiply_unsigned16:
         lda #0
         sta zpC
         sta zpC+1
         sta zpD
         sta zpD+1
         ldx #16
-mu_loop:
+multiply_unsigned16_loop:
         lsr zpA+1
         ror zpA
-        bcc mu_skip
+        bcc multiply_unsigned16_skip
         clc
         lda zpC
         adc zpB
@@ -515,22 +515,22 @@ mu_loop:
         lda zpD+1
         adc #0
         sta zpD+1
-mu_skip:
+multiply_unsigned16_skip:
         asl zpB
         rol zpB+1
         dex
-        bne mu_loop
+        bne multiply_unsigned16_loop
         rts
 
 ; zpA / zpB -> zpC quotient, zpD remainder.
-divmod16u:
+divide_modulo_unsigned16:
         lda #0
         sta zpC
         sta zpC+1
         sta zpD
         sta zpD+1
         ldx #16
-dd_loop:
+divide_modulo_unsigned16_loop:
         asl zpC
         rol zpC+1
         asl zpA
@@ -539,12 +539,12 @@ dd_loop:
         rol zpD+1
         lda zpD+1
         cmp zpB+1
-        bcc dd_next
-        bne dd_sub
+        bcc divide_modulo_unsigned16_next
+        bne divide_modulo_unsigned16_subtract
         lda zpD
         cmp zpB
-        bcc dd_next
-dd_sub:
+        bcc divide_modulo_unsigned16_next
+divide_modulo_unsigned16_subtract:
         lda zpD
         sec
         sbc zpB
@@ -553,9 +553,9 @@ dd_sub:
         sbc zpB+1
         sta zpD+1
         inc zpC
-dd_next:
+divide_modulo_unsigned16_next:
         dex
-        bne dd_loop
+        bne divide_modulo_unsigned16_loop
         rts
 
 ; receiver span into zpA/zpCount
@@ -575,7 +575,7 @@ span_get_this:
         rts
 
 ; result span into zpA/zpCount
-span_get_res:
+span_get_result:
         ldy #OBJ_START
         lda (zpResult),y
         sta zpA
@@ -595,13 +595,13 @@ is_error:
         ldy #OBJ_CLASS
         lda (zpResult),y
         cmp #<error_class
-        bne ie_no
+        bne is_error_no
         iny
         lda (zpResult),y
         cmp #>error_class
-        bne ie_no
+        bne is_error_no
         sec
         rts
-ie_no:
+is_error_no:
         clc
         rts

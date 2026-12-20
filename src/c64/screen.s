@@ -5,7 +5,7 @@
 
 .include "zero.inc"
 
-.export screen_init, screen_clear, console_write
+.export screen_initialize, screen_clear, console_write
 
 SCREEN      = $0400
 COLOR       = $d800
@@ -14,7 +14,7 @@ LINEWIDTH   = 40
 LINES       = 25
 
 ; ---------------------------------------------------------------
-screen_init:
+screen_initialize:
         lda #0
         sta $d020               ; border black
         sta $d021               ; background black
@@ -34,75 +34,75 @@ screen_clear:
         lda #>COLOR
         sta zpScreen2+1
         ldx #4                  ; 4 pages covers the 1000 byte screen
-sc_page:
+screen_clear_page:
         ldy #0
-sc_loop:
+screen_clear_loop:
         lda #$20                ; space screen code
         sta (zpScreen),y
         lda #1                  ; white
         sta (zpScreen2),y
         iny
-        bne sc_loop
+        bne screen_clear_loop
         inc zpScreen+1
         inc zpScreen2+1
         dex
-        bne sc_page
+        bne screen_clear_page
         rts
 
 ; ---------------------------------------------------------------
 ; Write one ASCII character.  A = ASCII.
 console_write:
         cmp #$0d
-        beq console_cr
+        beq console_carriage_return
         cmp #$20
-        bcc cw_done
+        bcc console_write_done
         cmp #$7f
-        bcs cw_done
+        bcs console_write_done
         pha
         lda zpX
         cmp #LINEWIDTH
-        bcc cw_room
-        jsr console_cr
-cw_room:
+        bcc console_write_room
+        jsr console_carriage_return
+console_write_room:
         pla
-        jsr put_char
+        jsr put_character
         inc zpX
         lda zpX
         cmp #LINEWIDTH
-        bcc cw_done
-        jmp console_cr
-cw_done:
+        bcc console_write_done
+        jmp console_carriage_return
+console_write_done:
         rts
 
 ; ---------------------------------------------------------------
 ; Carriage return: start of next line, scroll when full.
-console_cr:
+console_carriage_return:
         lda #0
         sta zpX
         inc zpY
         lda zpY
         cmp #LINES
-        bcc cr_done
+        bcc console_carriage_return_done
         jsr scroll_up
         lda #LINES-1
         sta zpY
-cr_done:
+console_carriage_return_done:
         rts
 
 ; ---------------------------------------------------------------
 ; Put one ASCII character at the cursor.  A = ASCII.
-put_char:
+put_character:
         sec
         sbc #$20
         tax
-        lda screencode,x
+        lda screen_code,x
         sta zpxChar
         ldx zpY
-        lda rowlo,x
+        lda row_low,x
         clc
         adc zpX
         sta zpScreen
-        lda rowhi,x
+        lda row_high,x
         adc #0
         sta zpScreen+1
         lda zpScreen
@@ -129,7 +129,7 @@ put_char:
 ; ---------------------------------------------------------------
 ; ASCII ($20-$7f) to VIC-II screen code for the lowercase character set
 ; at $1800: $01-$1a are a-z and $41-$5a are A-Z.
-screencode:
+screen_code:
         .repeat 32, i
         .byte $20+i             ; space, digits, punctuation
         .endrepeat
@@ -171,54 +171,54 @@ scroll_up:
         sta zpScreen+1
         ldy #0
         lda #$20
-su_scr:
+scroll_up_screen:
         sta (zpScreen),y
         iny
         cpy #LINEWIDTH
-        bne su_scr
+        bne scroll_up_screen
         lda #<(COLOR+(LINES-1)*LINEWIDTH)
         sta zpScreen
         lda #>(COLOR+(LINES-1)*LINEWIDTH)
         sta zpScreen+1
         ldy #0
         lda #1
-su_col:
+scroll_up_color:
         sta (zpScreen),y
         iny
         cpy #LINEWIDTH
-        bne su_col
+        bne scroll_up_color
         rts
 
 ; ---------------------------------------------------------------
 ; Copy 960 bytes (24 rows) from (zpScreen) down to (zpScreen2).
 copy_960:
         ldx #3
-c9_page:
+copy_960_page:
         ldy #0
-c9_loop:
+copy_960_loop:
         lda (zpScreen),y
         sta (zpScreen2),y
         iny
-        bne c9_loop
+        bne copy_960_loop
         inc zpScreen+1
         inc zpScreen2+1
         dex
-        bne c9_page
+        bne copy_960_page
         ldy #0
-c9_rest:
+copy_960_rest:
         lda (zpScreen),y
         sta (zpScreen2),y
         iny
         cpy #192
-        bne c9_rest
+        bne copy_960_rest
         rts
 
 ; ---------------------------------------------------------------
-rowlo:
+row_low:
         .repeat LINES, i
         .byte <(i*LINEWIDTH)
         .endrepeat
-rowhi:
+row_high:
         .repeat LINES, i
         .byte >(i*LINEWIDTH)
         .endrepeat

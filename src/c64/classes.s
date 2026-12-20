@@ -3,7 +3,7 @@
 .include "zero.inc"
 
 .export string_class, integer16_class, class_class, console_class, error_class, system_class
-.import array_class, objectarray_class, method_class, h_class_getmethods
+.import array_class, objectarray_class, method_class, handler_class_get_methods
 .import list_class, objectlist_class, boolean_class, bytearray_class
 .import device_class, storagedevice_class, removablestorage_class, partition_class
 .import filesystem_class, commodorefilesystem_class, folder_class, file_class
@@ -13,87 +13,87 @@
 .import internetconnection_class, internetpacket_class, tcppacket_class
 .import udppacket_class, ipaddress_class
 .import audio_device_class, sidaudiodevice_class
-.import h_sys_getdevices, h_sys_getconsole, h_sys_getkeyboard, h_sys_getclock
-.import h_sys_getstorage, h_sys_getgraphics, h_sys_getaudio, h_sys_getnetwork
+.import handler_system_get_devices, handler_system_get_console_devices, handler_system_get_keyboard_devices, handler_system_get_clock_devices
+.import handler_system_get_storage_devices, handler_system_get_graphics_devices, handler_system_get_audio_devices, handler_system_get_network_devices
 .export class_list
-.import str_arg, int_arg, int_this_value, int_result, print_bytes
-.export h_string_upper, h_string_lower, h_string_reverse, h_string_length
-.export h_string_get, h_string_tostring
-.export h_sys_shutdown, h_sys_reset, h_sys_getplatform
+.import string_argument, integer_argument, integer_this_value, integer_result, print_bytes
+.export handler_string_upper, handler_string_lower, handler_string_reverse, handler_string_length
+.export handler_string_get, handler_string_to_string
+.export handler_system_shutdown, handler_system_reset, handler_system_get_platform
 
-.import make_string, make_int16, int16_to_string, str_to_int16, mem_copy
-.import span_get_this, span_get_res, set_span, alloc_bytes, obj_new
-.import error_arg_missing, error_arg_type, error_index_range, error_overflow
-.import error_div_zero, error_oom, msg_clear, msg_add_z, msg_add_mem, msg_finish, error_msg
+.import make_string, make_integer16, integer16_to_string, string_to_integer16, memory_copy
+.import span_get_this, span_get_result, set_span, allocate_bytes, object_new
+.import error_argument_missing, error_argument_type, error_index_range, error_overflow
+.import error_divide_by_zero, error_out_of_memory, message_clear, message_add_zero_terminated, message_add_memory, message_finish, error_message
 .import start
-.import arg0, obj_tostring
+.import argument_zero, object_to_string
 .import console_write
 
-.import h_getclass, h_string_create, h_string_concat, h_string_compare
-.import h_int_create, h_int_add, h_int_sub, h_int_mul, h_int_div, h_int_rem
-.import h_int_compare, h_int_tostring
-.import h_class_getname, h_class_tostring
-.import h_console_print, h_console_printline
-.import h_error_getmessage, h_error_tostring
+.import handler_get_class, handler_string_create, handler_string_concatenate, handler_string_compare
+.import handler_integer_create, handler_integer_add, handler_integer_subtract, handler_integer_multiply, handler_integer_divide, handler_integer_remainder
+.import handler_integer_compare, handler_integer_to_string
+.import handler_class_get_name, handler_class_to_string
+.import handler_console_print, handler_console_print_line
+.import handler_error_get_message, handler_error_to_string
 
 ; ---------------------------------------------------------------
 ; class structures
 string_class:
-        .word txt_string
+        .word text_string
         .byte 6, 0
         .word 0
-        .word string_im
-        .word string_sm
+        .word string_instance_methods
+        .word string_static_methods
         .word 0
         .word 0
         .word 0
 
 integer16_class:
-        .word txt_integer16
+        .word text_integer16
         .byte 9, 0
         .word 0
-        .word int_im
-        .word int_sm
+        .word integer16_instance_methods
+        .word integer16_static_methods
         .word 2
         .word 0
         .word 0
 
 class_class:
-        .word txt_class
+        .word text_class
         .byte 5, 0
         .word 0
-        .word class_im
+        .word class_instance_methods
         .word 0
         .word 0
         .word 0
         .word 0
 
 console_class:
-        .word txt_console
+        .word text_console
         .byte 7, 0
         .word 0
         .word 0
-        .word console_sm
+        .word console_static_methods
         .word 0
         .word 0
         .word 0
 
 error_class:
-        .word txt_error
+        .word text_error
         .byte 5, 0
         .word 0
-        .word error_im
+        .word error_instance_methods
         .word 0
         .word 0
         .word 0
         .word 0
 
 system_class:
-        .word txt_system
+        .word text_system
         .byte 6, 0
         .word 0
         .word 0
-        .word system_sm
+        .word system_static_methods
         .word 0
         .word 0
         .word 0
@@ -140,152 +140,152 @@ class_list:
 
 ; ---------------------------------------------------------------
 ; method tables
-string_im:
-        .word txt_upper
+string_instance_methods:
+        .word text_upper
         .byte 5
-        .word h_string_upper
-        .word txt_lower
+        .word handler_string_upper
+        .word text_lower
         .byte 5
-        .word h_string_lower
-        .word txt_reverse
+        .word handler_string_lower
+        .word text_reverse
         .byte 7
-        .word h_string_reverse
-        .word txt_length
+        .word handler_string_reverse
+        .word text_length
         .byte 6
-        .word h_string_length
-        .word txt_get
+        .word handler_string_length
+        .word text_get
         .byte 3
-        .word h_string_get
-        .word txt_concat
+        .word handler_string_get
+        .word text_concatenate
         .byte 6
-        .word h_string_concat
-        .word txt_compare
+        .word handler_string_concatenate
+        .word text_compare
         .byte 7
-        .word h_string_compare
-        .word txt_tostring
+        .word handler_string_compare
+        .word text_to_string
         .byte 8
-        .word h_string_tostring
-        .word txt_getclass
+        .word handler_string_to_string
+        .word text_get_class
         .byte 8
-        .word h_getclass
+        .word handler_get_class
         .word 0
-string_sm:
-        .word txt_create
+string_static_methods:
+        .word text_create
         .byte 6
-        .word h_string_create
+        .word handler_string_create
         .word 0
 
-int_im:
-        .word txt_add
+integer16_instance_methods:
+        .word text_add
         .byte 3
-        .word h_int_add
-        .word txt_subtract
+        .word handler_integer_add
+        .word text_subtract
         .byte 8
-        .word h_int_sub
-        .word txt_multiply
+        .word handler_integer_subtract
+        .word text_multiply
         .byte 8
-        .word h_int_mul
-        .word txt_divide
+        .word handler_integer_multiply
+        .word text_divide
         .byte 6
-        .word h_int_div
-        .word txt_remainder
+        .word handler_integer_divide
+        .word text_remainder
         .byte 9
-        .word h_int_rem
-        .word txt_compare
+        .word handler_integer_remainder
+        .word text_compare
         .byte 7
-        .word h_int_compare
-        .word txt_tostring
+        .word handler_integer_compare
+        .word text_to_string
         .byte 8
-        .word h_int_tostring
-        .word txt_getclass
+        .word handler_integer_to_string
+        .word text_get_class
         .byte 8
-        .word h_getclass
+        .word handler_get_class
         .word 0
-int_sm:
-        .word txt_create
+integer16_static_methods:
+        .word text_create
         .byte 6
-        .word h_int_create
+        .word handler_integer_create
         .word 0
 
-class_im:
-        .word txt_getname
+class_instance_methods:
+        .word text_get_name
         .byte 7
-        .word h_class_getname
-        .word txt_tostring
+        .word handler_class_get_name
+        .word text_to_string
         .byte 8
-        .word h_class_tostring
-        .word txt_getmethods
+        .word handler_class_to_string
+        .word text_get_methods
         .byte 10
-        .word h_class_getmethods
-        .word txt_getclass
+        .word handler_class_get_methods
+        .word text_get_class
         .byte 8
-        .word h_getclass
+        .word handler_get_class
         .word 0
 
-console_sm:
-        .word txt_print
+console_static_methods:
+        .word text_print
         .byte 5
-        .word h_console_print
-        .word txt_printline
+        .word handler_console_print
+        .word text_print_line
         .byte 9
-        .word h_console_printline
+        .word handler_console_print_line
         .word 0
 
-error_im:
-        .word txt_getmessage
+error_instance_methods:
+        .word text_get_message
         .byte 10
-        .word h_error_getmessage
-        .word txt_tostring
+        .word handler_error_get_message
+        .word text_to_string
         .byte 8
-        .word h_error_tostring
-        .word txt_getclass
+        .word handler_error_to_string
+        .word text_get_class
         .byte 8
-        .word h_getclass
+        .word handler_get_class
         .word 0
 
-txt_string:     .byte "String"
-txt_integer16:  .byte "Integer16"
-txt_class:      .byte "Class"
-txt_console:    .byte "Console"
-txt_error:      .byte "Error"
-txt_upper:      .byte "Upper"
-txt_lower:      .byte "Lower"
-txt_reverse:    .byte "Reverse"
-txt_length:     .byte "Length"
-txt_get:        .byte "Get"
-txt_concat:     .byte "Concat"
-txt_compare:    .byte "Compare"
-txt_tostring:   .byte "ToString"
-txt_getclass:   .byte "GetClass"
-txt_create:     .byte "Create"
-txt_add:        .byte "Add"
-txt_subtract:   .byte "Subtract"
-txt_multiply:   .byte "Multiply"
-txt_divide:     .byte "Divide"
-txt_remainder:  .byte "Remainder"
-txt_getname:    .byte "GetName"
-txt_print:      .byte "Print"
-txt_printline:  .byte "PrintLine"
-txt_getmessage: .byte "GetMessage"
-txt_system:     .byte "System"
-txt_getmethods: .byte "GetMethods"
+text_string:     .byte "String"
+text_integer16:  .byte "Integer16"
+text_class:      .byte "Class"
+text_console:    .byte "Console"
+text_error:      .byte "Error"
+text_upper:      .byte "Upper"
+text_lower:      .byte "Lower"
+text_reverse:    .byte "Reverse"
+text_length:     .byte "Length"
+text_get:        .byte "Get"
+text_concatenate:     .byte "Concat"
+text_compare:    .byte "Compare"
+text_to_string:   .byte "ToString"
+text_get_class:   .byte "GetClass"
+text_create:     .byte "Create"
+text_add:        .byte "Add"
+text_subtract:   .byte "Subtract"
+text_multiply:   .byte "Multiply"
+text_divide:     .byte "Divide"
+text_remainder:  .byte "Remainder"
+text_get_name:    .byte "GetName"
+text_print:      .byte "Print"
+text_print_line:  .byte "PrintLine"
+text_get_message: .byte "GetMessage"
+text_system:     .byte "System"
+text_get_methods: .byte "GetMethods"
 
 ; ---------------------------------------------------------------
 ; System.Shutdown: the C64 cannot switch itself off.
-h_sys_shutdown:
-        lda #<ts_shutdown
-        ldx #>ts_shutdown
-        jmp error_msg
+handler_system_shutdown:
+        lda #<text_system_shutdown
+        ldx #>text_system_shutdown
+        jmp error_message
 
 ; System.Reset: restart the operating system from its entry point.
-h_sys_reset:
+handler_system_reset:
         jmp start
 
 ; System.GetPlatform: return the platform name as a String.
-h_sys_getplatform:
-        lda #<ts_platform
+handler_system_get_platform:
+        lda #<text_system_platform
         sta zpA
-        lda #>ts_platform
+        lda #>text_system_platform
         sta zpA+1
         lda #12
         sta zpCount
@@ -293,95 +293,95 @@ h_sys_getplatform:
         sta zpCount+1
         jmp make_string
 
-ts_shutdown:    .byte "System.Shutdown is not supported on this platform", 0
-ts_platform:    .byte "Commodore 64"
+text_system_shutdown:    .byte "System.Shutdown is not supported on this platform", 0
+text_system_platform:    .byte "Commodore 64"
 
 
 ; ---------------------------------------------------------------
-str_copy_this:
+string_copy_this:
         jsr span_get_this
         jmp make_string
 
-h_string_upper:
-        jsr str_copy_this
+handler_string_upper:
+        jsr string_copy_this
         bcc :+
         rts
 :
-        jsr span_get_res
+        jsr span_get_result
         jsr upper_bytes
-hu_done:
+string_upper_done:
         rts
 
-h_string_lower:
-        jsr str_copy_this
+handler_string_lower:
+        jsr string_copy_this
         bcc :+
         rts
 :
-        jsr span_get_res
+        jsr span_get_result
         jsr lower_bytes
-hl_done:
+string_lower_done:
         rts
 
 upper_bytes:
         lda zpCount
         ora zpCount+1
-        beq ub_done
+        beq upper_bytes_done
         lda zpA
         sta zpPtr
         lda zpA+1
         sta zpPtr+1
-ub_loop:
+upper_bytes_loop:
         ldy #0
         lda (zpPtr),y
         cmp #'a'
-        bcc ub_next
+        bcc upper_bytes_next
         cmp #'z'+1
-        bcs ub_next
+        bcs upper_bytes_next
         sec
         sbc #32
         sta (zpPtr),y
-ub_next:
+upper_bytes_next:
         PTR_INC zpPtr
         COUNT_DEC
         lda zpCount
         ora zpCount+1
-        bne ub_loop
-ub_done:
+        bne upper_bytes_loop
+upper_bytes_done:
         rts
 
 lower_bytes:
         lda zpCount
         ora zpCount+1
-        beq lb_done
+        beq lower_bytes_done
         lda zpA
         sta zpPtr
         lda zpA+1
         sta zpPtr+1
-lb_loop:
+lower_bytes_loop:
         ldy #0
         lda (zpPtr),y
         cmp #'A'
-        bcc lb_next
+        bcc lower_bytes_next
         cmp #'Z'+1
-        bcs lb_next
+        bcs lower_bytes_next
         clc
         adc #32
         sta (zpPtr),y
-lb_next:
+lower_bytes_next:
         PTR_INC zpPtr
         COUNT_DEC
         lda zpCount
         ora zpCount+1
-        bne lb_loop
-lb_done:
+        bne lower_bytes_loop
+lower_bytes_done:
         rts
 
-h_string_reverse:
-        jsr str_copy_this
+handler_string_reverse:
+        jsr string_copy_this
         bcc :+
         rts
 :
-        jsr span_get_res
+        jsr span_get_result
         ; first pointer zpPtr, last pointer zpC
         lda zpA
         sta zpPtr
@@ -389,7 +389,7 @@ h_string_reverse:
         sta zpPtr+1
         lda zpCount
         ora zpCount+1
-        beq hr_done
+        beq string_reverse_done
         lda zpA
         clc
         adc zpCount
@@ -402,18 +402,18 @@ h_string_reverse:
         bne :+
         dec zpC+1
 :       dec zpC
-hr_loop:
+string_reverse_loop:
         ; while first < last
         lda zpPtr+1
         cmp zpC+1
-        bcc hr_swap
-        bne hr_done
+        bcc string_reverse_swap
+        bne string_reverse_done
         lda zpPtr
         cmp zpC
         bcc :+
         rts
 :
-hr_swap:
+string_reverse_swap:
         ldy #0
         lda (zpPtr),y
         sta zpTmp
@@ -427,32 +427,32 @@ hr_swap:
         bne :+
         dec zpC+1
 :       dec zpC
-        jmp hr_loop
-hr_done:
+        jmp string_reverse_loop
+string_reverse_done:
         rts
 
-h_string_length:
+handler_string_length:
         jsr span_get_this
         lda zpCount
         sta zpE
         lda zpCount+1
         sta zpE+1
-        jmp int_result
+        jmp integer_result
 
-h_string_get:
-        jsr int_arg
+handler_string_get:
+        jsr integer_argument
         bcc :+
         rts
 :
         jsr span_get_this
         lda zpF+1
         cmp zpCount+1
-        bcc hg_ok
-        bne hg_range
+        bcc string_get_ok
+        bne string_get_range
         lda zpF
         cmp zpCount
-        bcs hg_range
-hg_ok:
+        bcs string_get_range
+string_get_ok:
         lda zpA
         clc
         adc zpF
@@ -465,61 +465,61 @@ hg_ok:
         sta zpE
         lda #0
         sta zpE+1
-        jsr int_result
-hg_done:
+        jsr integer_result
+string_get_done:
         rts
-hg_range:
+string_get_range:
         jmp error_index_range
 
-h_string_tostring:
+handler_string_to_string:
         lda zpThis
         sta zpResult
         lda zpThis+1
         sta zpResult+1
         rts
-system_sm:
-        .word txt_shutdown
+system_static_methods:
+        .word text_shutdown
         .byte 8
-        .word h_sys_shutdown
-        .word txt_reset
+        .word handler_system_shutdown
+        .word text_reset
         .byte 5
-        .word h_sys_reset
-        .word txt_getplatform
+        .word handler_system_reset
+        .word text_get_platform
         .byte 11
-        .word h_sys_getplatform
-        .word txt_getdevices
+        .word handler_system_get_platform
+        .word text_get_devices
         .byte 10
-        .word h_sys_getdevices
-        .word txt_getconsoledevices
+        .word handler_system_get_devices
+        .word text_get_console_devices
         .byte 17
-        .word h_sys_getconsole
-        .word txt_getkeyboarddevices
+        .word handler_system_get_console_devices
+        .word text_get_keyboard_devices
         .byte 18
-        .word h_sys_getkeyboard
-        .word txt_getclockdevices
+        .word handler_system_get_keyboard_devices
+        .word text_get_clock_devices
         .byte 15
-        .word h_sys_getclock
-        .word txt_getstoragedevices
+        .word handler_system_get_clock_devices
+        .word text_get_storage_devices
         .byte 17
-        .word h_sys_getstorage
-        .word txt_getgraphicsdevices
+        .word handler_system_get_storage_devices
+        .word text_get_graphics_devices
         .byte 18
-        .word h_sys_getgraphics
-        .word txt_getaudiodevices
+        .word handler_system_get_graphics_devices
+        .word text_get_audio_devices
         .byte 15
-        .word h_sys_getaudio
-        .word txt_getnetworkdevices
+        .word handler_system_get_audio_devices
+        .word text_get_network_devices
         .byte 17
-        .word h_sys_getnetwork
+        .word handler_system_get_network_devices
         .word 0
-txt_shutdown: .byte "Shutdown"
-txt_reset: .byte "Reset"
-txt_getplatform: .byte "GetPlatform"
-txt_getdevices: .byte "GetDevices"
-txt_getconsoledevices: .byte "GetConsoleDevices"
-txt_getkeyboarddevices: .byte "GetKeyboardDevices"
-txt_getclockdevices: .byte "GetClockDevices"
-txt_getstoragedevices: .byte "GetStorageDevices"
-txt_getgraphicsdevices: .byte "GetGraphicsDevices"
-txt_getaudiodevices: .byte "GetAudioDevices"
-txt_getnetworkdevices: .byte "GetNetworkDevices"
+text_shutdown: .byte "Shutdown"
+text_reset: .byte "Reset"
+text_get_platform: .byte "GetPlatform"
+text_get_devices: .byte "GetDevices"
+text_get_console_devices: .byte "GetConsoleDevices"
+text_get_keyboard_devices: .byte "GetKeyboardDevices"
+text_get_clock_devices: .byte "GetClockDevices"
+text_get_storage_devices: .byte "GetStorageDevices"
+text_get_graphics_devices: .byte "GetGraphicsDevices"
+text_get_audio_devices: .byte "GetAudioDevices"
+text_get_network_devices: .byte "GetNetworkDevices"
