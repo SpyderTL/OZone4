@@ -14,7 +14,7 @@
 .import class_obj_of, msg_clear, msg_add_z, msg_add_mem, msg_finish
 .import arg0, call_instance
 .import console_write
-.import error_arg_type, error_index_range, error_overflow, error_div_zero, error_oom
+.import error_arg_missing, error_arg_type, error_index_range, error_overflow, error_div_zero, error_oom
 
 ; ---------------------------------------------------------------
 h_getclass:
@@ -43,7 +43,7 @@ arg_class:
 h_string_create:
         jsr arg0
         bcc :+
-        rts
+        jmp error_arg_missing
 :
         jsr arg_class
         lda zpB
@@ -227,7 +227,7 @@ hcmp_done:
 h_int_create:
         jsr arg0
         bcc :+
-        rts
+        jmp error_arg_missing
 :
         jsr arg_class
         lda zpB
