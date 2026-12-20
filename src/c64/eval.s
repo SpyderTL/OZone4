@@ -250,6 +250,12 @@ parse_args:
         rts
 pa_open:
         jsr pos_inc
+        lda zpName
+        pha
+        lda zpName+1
+        pha
+        lda zpNameLen
+        pha
 pa_loop:
         jsr skipspaces
         jsr peek
@@ -285,14 +291,21 @@ pa_comma:
         jsr pos_inc
         jmp pa_loop
 pa_close:
+        pla
+        sta zpNameLen
+        pla
+        sta zpName+1
+        pla
+        sta zpName
         jsr pos_inc
         clc
         rts
 pa_deep:
         jsr error_too_deep
-        sec
-        rts
 pa_fail:
+        pla
+        pla
+        pla
         sec
         rts
 

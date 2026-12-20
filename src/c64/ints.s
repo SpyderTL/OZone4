@@ -14,6 +14,7 @@
 .import class_obj_of, msg_clear, msg_add_z, msg_add_mem, msg_finish
 .import arg0, call_instance
 .import console_write
+.import this_is_array, print_object
 .import error_arg_missing, error_arg_type, error_index_range, error_overflow, error_div_zero, error_oom
 
 ; ---------------------------------------------------------------
@@ -601,27 +602,40 @@ h_class_tostring:
         jmp h_class_getname
 
 ; ---------------------------------------------------------------
-h_console_print:
-        jsr str_arg
-        bcc :+
-        rts
-:
-        jsr print_bytes
-        jmp return_console
-hcp_done:
+; Carry set when argument 0 is an array (already written to the console).
+console_array_arg:
+        jsr arg0
+        bcs ca_no
+        lda zpArg
+        sta zpThis
+        lda zpArg+1
+        sta zpThis+1
+        jsr this_is_array
+        bcc ca_no
+        jmp print_object
+ca_no:
+        clc
         rts
 
-h_console_printline:
+h_console_print:
+        jsr console_array_arg
+        bcs hcp_ret
         jsr str_arg
-        bcc :+
-        rts
-:
+        bcs hcp_ret
+        jsr print_bytes
+hcp_ret:
+        jmp return_console
+
+h_console_printline:
+        jsr console_array_arg
+        bcs hcpl_ret
+        jsr str_arg
+        bcs hcpl_ret
         jsr print_bytes
         lda #$0d
         jsr console_write
+hcpl_ret:
         jmp return_console
-hcpl_done:
-        rts
 
 return_console:
         lda #<console_class

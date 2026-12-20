@@ -6,6 +6,7 @@
 
 .import console_write, eval_line, obj_tostring, kb_poll, class_list
 .import string_class, integer16_class
+.import print_object
 
 shell_run:
         jsr new_prompt
@@ -838,10 +839,11 @@ do_enter:
         sta zpThis
         lda zpResult+1
         sta zpThis+1
-        jsr obj_tostring
-        jsr print_result
+        jsr print_object
+        bcs :+
         lda #$0d
         jsr console_write
+:
         jmp new_prompt
 
 do_delete:
@@ -880,33 +882,6 @@ new_prompt:
         lda zpY
         sta zpLineRow          ; row of the current prompt line
         jmp shell_loop
-
-; Write the result object as text.
-print_result:
-        ldy #OBJ_START
-        lda (zpResult),y
-        sta zpA
-        iny
-        lda (zpResult),y
-        sta zpA+1
-        ldy #OBJ_LEN
-        lda (zpResult),y
-        sta zpCount
-        iny
-        lda (zpResult),y
-        sta zpCount+1
-pl_loop:
-        lda zpCount
-        ora zpCount+1
-        beq pl_done
-        ldy #0
-        lda (zpA),y
-        jsr console_write
-        PTR_INC zpA
-        COUNT_DEC
-        jmp pl_loop
-pl_done:
-        rts
 
 ; ---------------------------------------------------------------
 ; Command history.  Entries live at HISTBUF: length byte, then text.

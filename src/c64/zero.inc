@@ -58,6 +58,10 @@ zpmPos      = $42          ; class index of the current method table
 zpmOff      = $43          ; entry offset in that table
 zpmDot      = $44          ; position of the '.' in the line
 
+; array printing temporaries (used while a result is written to the console)
+zpArrPtr    = $64
+zpArrLen    = $66
+
 ; input events that are not ASCII characters
 KEY_NONE    = $ff
 KEY_UP      = $80          ; up arrow: recall an older command
