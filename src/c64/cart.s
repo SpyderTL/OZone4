@@ -1,10 +1,12 @@
 ; OZone4 - C64 16K cartridge boot.
 ; The KERNAL finds "CBM80" at $8004 and jumps through $8000.
-; This stub copies the operating system image to RAM and starts it.
+; This stub copies the operating system image and device code to RAM.
 
 .setcpu "6502"
 
 PAYLOAD     = $4000
+EXTRA       = $c000
+EXTRA2      = $1400
 
 src         = $fb
 dst         = $fd
@@ -38,7 +40,41 @@ cart_boot:
         sta cnt
         lda #$20
         sta cnt+1
-copy_loop:
+        jsr copy
+
+        ; copy the device code from the cartridge bank to $c000
+        lda #<extra_start
+        sta src
+        lda #>extra_start
+        sta src+1
+        lda #<EXTRA
+        sta dst
+        lda #>EXTRA
+        sta dst+1
+        lda #$00                ; 4096 bytes
+        sta cnt
+        lda #$10
+        sta cnt+1
+        jsr copy
+
+        ; copy the second part of the device code to $1400
+        lda #<extra2_start
+        sta src
+        lda #>extra2_start
+        sta src+1
+        lda #<EXTRA2
+        sta dst
+        lda #>EXTRA2
+        sta dst+1
+        lda #$00                ; 3072 bytes
+        sta cnt
+        lda #$0c
+        sta cnt+1
+        jsr copy
+
+        jmp PAYLOAD
+
+copy:
         lda cnt
         ora cnt+1
         beq copy_done
@@ -55,9 +91,9 @@ copy_loop:
         bne :+
         dec cnt+1
 :       dec cnt
-        jmp copy_loop
+        jmp copy
 copy_done:
-        jmp PAYLOAD
+        rts
 
 cart_warm:
         rti
@@ -66,3 +102,10 @@ cart_warm:
 payload_start:
         .incbin "build/payload.bin"
 payload_end:
+
+.segment "CARTEXTRA"
+extra_start:
+        .incbin "build/extra.bin"
+extra2_start:
+        .incbin "build/extra2.bin"
+        .res $1f20 - * + extra_start, $ff
