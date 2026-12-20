@@ -1,0 +1,5 @@
+# build outputs
+/build/
+
+# editor/agent tooling
+/.freebuff/

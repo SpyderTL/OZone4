@@ -1,0 +1,109 @@
+; OZone4 - C64 port.
+; Zero page layout, object layout and helper macros.
+; BASIC and KERNAL are off, so $02-$FF is free for the OS.
+
+.ifndef ZERO_INC
+ZERO_INC = 1
+
+; console cursor
+zpX         = $02
+zpY         = $03
+
+; evaluator
+zpThis      = $04
+zpResult    = $06
+zpPos       = $08
+zpName      = $0A
+zpNameLen   = $0C
+zpDepth     = $0D
+zpTmp       = $0E
+
+; general temporaries
+zpA         = $10
+zpB         = $12
+zpC         = $14
+zpD         = $16
+zpE         = $18
+zpF         = $1A
+zpG         = $1C
+zpCount     = $1E
+zpJsr       = $20
+zpPtr       = $22
+zpArg       = $24
+zpClass     = $26
+zpSave1     = $28
+zpSave2     = $2A
+
+zpHeapCell  = $2C
+zpHeapData  = $2E
+
+; keyboard and shell
+zpHeld      = $30
+zpShift     = $31
+zpScan      = $32
+zpKey       = $33
+zpMode      = $34
+zpLineLen   = $35
+
+; screen code keeps its own pointers
+zpScreen    = $36
+zpScreen2   = $38
+zpxChar     = $3a
+
+; argument frames: 4 frames of 4 arguments (16-bit each)
+zpArgv      = $40          ; $40-$5F
+argCounts   = $60          ; $60-$63
+
+; object layout: class pointer first, then the memory span
+OBJ_CLASS   = 0
+OBJ_START   = 2
+OBJ_LEN     = 4
+OBJ_SIZE    = 16
+
+; class layout
+CLS_NAME    = 0
+CLS_NAMELEN = 2
+CLS_PARENT  = 4
+CLS_IMETH   = 6
+CLS_SMETH   = 8
+CLS_SIZE    = 10
+CLS_OBJ     = 12
+CLS_LEN     = 16
+
+; method table entry
+ME_NAME     = 0
+ME_LEN      = 2
+ME_FUNC     = 3
+ME_SIZE     = 5
+
+; heap: object cells, then the byte area for data
+CELLBASE    = $6000
+CELLEND     = $7000
+DATABASE    = $7000
+DATAEND     = $8000
+
+; input line buffer
+LINEBUF     = $0900
+LINEMAX     = 127
+
+; message buffer for error text
+MSGBUF      = $0b00
+MSGSIZE     = 128
+DECBUF      = $0b80
+
+.macro PTR_INC ptr
+        inc ptr
+        bne :+
+        inc ptr+1
+:
+.endmacro
+
+.macro COUNT_DEC
+        lda zpCount
+        bne :+
+        dec zpCount+1
+:
+        dec zpCount
+.endmacro
+
+.endif
