@@ -11,7 +11,7 @@
 .segment "CODE"
 
 start:
-        lda #$34                ; BASIC and KERNAL read-only memories off
+        lda #$35                ; BASIC and KERNAL read-only memories off, I/O on
         sta $01
         sei
         cld
