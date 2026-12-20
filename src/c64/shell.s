@@ -38,6 +38,7 @@ shell_loop:
         sta zpTmp
         lda #0
         sta zpHistSel          ; editing leaves the history
+        sta zpTabLen           ; and restarts auto-complete
         lda zpLineLen
         cmp #LINEMAX
         bcs shell_loop
@@ -53,6 +54,8 @@ shell_loop:
         jmp shell_loop
 
 do_up:
+        lda #0
+        sta zpTabLen
         lda zpHistSel
         cmp zpHistCount
         bcs shell_loop          ; no older line
@@ -61,6 +64,8 @@ do_up:
         jmp shell_loop
 
 do_down:
+        lda #0
+        sta zpTabLen
         lda zpHistSel
         bne :+
         jmp shell_loop          ; not browsing history
@@ -76,7 +81,7 @@ do_down:
 do_tab:
         lda zpLineLen
         beq do_tab_empty
-        jmp shell_loop          ; auto-complete on text is not done yet
+        jmp do_tab_text
 do_tab_empty:
         lda #$0d
         jsr console_write
@@ -126,6 +131,195 @@ te_done:
         jsr console_write
         jmp new_prompt
 
+; Non-empty line: complete the class name, cycling through the matches.
+do_tab_text:
+        jsr tab_count
+        sta zpC                ; number of classes
+        lda zpTabLen
+        bne tt_start
+        lda zpLineLen
+        sta zpTabLen           ; the prefix is what the user typed
+        lda zpC
+        sec
+        sbc #1
+        sta zpTabPos           ; so the first candidate is index 0
+tt_start:
+        lda zpC
+        sta zpD                ; candidates left
+tt_loop:
+        lda zpTabPos
+        clc
+        adc #1
+        cmp zpC
+        bcc :+
+        lda #0
+:       sta zpTabPos
+        jsr tt_match
+        bcs tt_found
+        dec zpD
+        bne tt_loop
+        jmp shell_loop         ; no match: keep the line
+tt_found:
+        jmp tab_complete
+
+; A = number of classes in class_list.
+tab_count:
+        lda #<class_list
+        sta zpPtr
+        lda #>class_list
+        sta zpPtr+1
+        ldx #0
+tc_loop:
+        ldy #0
+        lda (zpPtr),y
+        sta zpB
+        iny
+        lda (zpPtr),y
+        ora zpB
+        beq tc_done
+        inx
+        PTR_INC zpPtr
+        PTR_INC zpPtr
+        jmp tc_loop
+tc_done:
+        txa
+        rts
+
+; Carry set when the class at zpTabPos starts with the zpTabLen prefix.
+tt_match:
+        lda zpTabPos
+        asl a
+        clc
+        adc #<class_list
+        sta zpPtr
+        lda #>class_list
+        adc #0
+        sta zpPtr+1
+        ldy #0
+        lda (zpPtr),y
+        sta zpB
+        iny
+        lda (zpPtr),y
+        sta zpB+1
+        ldy #CLS_NAMELEN
+        lda (zpB),y
+        cmp zpTabLen
+        bcc tm_no
+        ldy #CLS_NAME
+        lda (zpB),y
+        sta zpPtr
+        iny
+        lda (zpB),y
+        sta zpPtr+1
+        ldx #0
+tm_loop:
+        cpx zpTabLen
+        beq tm_yes
+        lda LINEBUF,x
+        jsr fold_char
+        sta zpA
+        ldy #0
+        lda (zpPtr),y
+        jsr fold_char
+        cmp zpA
+        bne tm_no
+        PTR_INC zpPtr
+        inx
+        jmp tm_loop
+tm_yes:
+        sec
+        rts
+tm_no:
+        clc
+        rts
+
+; Change a lower case letter in A to upper case.
+fold_char:
+        cmp #'a'
+        bcc fc_done
+        cmp #'z'+1
+        bcs fc_done
+        and #$df
+fc_done:
+        rts
+
+; Put the full name of the class at zpTabPos in the line and redraw it.
+tab_complete:
+        lda zpLineLen
+        sta zpSave1            ; old length for erasing
+        lda zpTabPos
+        asl a
+        clc
+        adc #<class_list
+        sta zpPtr
+        lda #>class_list
+        adc #0
+        sta zpPtr+1
+        ldy #0
+        lda (zpPtr),y
+        sta zpB
+        iny
+        lda (zpPtr),y
+        sta zpB+1
+        ldy #CLS_NAME
+        lda (zpB),y
+        sta zpPtr
+        iny
+        lda (zpB),y
+        sta zpPtr+1
+        ldy #CLS_NAMELEN
+        lda (zpB),y
+        sta zpLineLen
+        ldx #0
+tf_copy:
+        cpx zpLineLen
+        beq tf_done
+        ldy #0
+        lda (zpPtr),y
+        sta LINEBUF,x
+        PTR_INC zpPtr
+        inx
+        jmp tf_copy
+tf_done:
+        lda #0
+        sta LINEBUF,x
+        jsr draw_line
+        jmp shell_loop
+
+; Redraw the prompt line: blank 1 + zpSave1 cells, then ">" and the line.
+draw_line:
+        lda zpLineRow
+        sta zpY
+        lda #0
+        sta zpX
+        lda zpSave1
+        clc
+        adc #1
+        sta zpSave1
+dl_blank:
+        lda #' '
+        jsr console_write
+        dec zpSave1
+        bne dl_blank
+        lda zpLineRow
+        sta zpY
+        lda #0
+        sta zpX
+        lda #'>'
+        jsr console_write
+        lda #0
+        sta zpSave2
+dl_print:
+        ldx zpSave2
+        cpx zpLineLen
+        beq dl_done
+        lda LINEBUF,x
+        jsr console_write
+        inc zpSave2
+        jmp dl_print
+dl_done:
+        rts
+
 do_enter:
         lda #$0d
         jsr console_write
@@ -148,6 +342,7 @@ do_delete:
 :
         lda #0
         sta zpHistSel
+        sta zpTabLen
         dec zpLineLen
         ldy zpLineLen
         lda #0
@@ -166,6 +361,7 @@ new_prompt:
         lda #0
         sta zpLineLen
         sta zpHistSel
+        sta zpTabLen
         tay
         sta LINEBUF,y          ; empty line
         lda #'>'

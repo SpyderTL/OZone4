@@ -47,6 +47,8 @@ zpLineLen   = $35
 zpHistSel   = $3b          ; 0 = not browsing, 1.. = steps back from newest
 zpHistCount = $3c
 zpLineRow   = $3d          ; screen row where the current prompt line starts
+zpTabLen    = $3e          ; auto-complete: length of the typed prefix (0 = none)
+zpTabPos    = $3f          ; auto-complete: class index of the current match
 
 ; input events that are not ASCII characters
 KEY_NONE    = $ff
