@@ -174,7 +174,7 @@ keymap:
         .byte '9', 'i', 'j', '0', 'm', 'k', 'o', 'n'     ; col 4
         .byte '+', 'p', 'l', '-', '.', ':', '@', ','     ; col 5
         .byte 0,   '*', ';', 0,   0,   '=', 0,   '/'     ; col 6
-        .byte '1', 0,   0,   '2', ' ', 0,   'q', 0       ; col 7
+        .byte '1', 0,   $09, '2', ' ', $09, 'q', 0       ; col 7  CTRL / C= (host Tab) = Tab
 
 ; Shifted key map.  0 means "use the unshifted map".
 ; Shifted letters are upper case; shifted digits give symbols.

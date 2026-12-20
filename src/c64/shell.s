@@ -4,7 +4,7 @@
 
 .export shell_run, shell_loop
 
-.import console_write, eval_line, obj_tostring, kb_poll
+.import console_write, eval_line, obj_tostring, kb_poll, class_list
 
 shell_run:
         jsr new_prompt
@@ -14,15 +14,25 @@ shell_loop:
         cmp #KEY_NONE
         beq shell_loop
         cmp #$0d
-        beq do_enter
+        bne :+
+        jmp do_enter
+:
         cmp #$7f
-        beq do_delete
+        bne :+
+        jmp do_delete
+:
         cmp #KEY_UP
-        beq do_up
+        bne :+
+        jmp do_up
+:
         cmp #KEY_UP_FWD
-        beq do_down
+        bne :+
+        jmp do_down
+:
         cmp #$09
-        beq shell_loop
+        bne :+
+        jmp do_tab
+:
         cmp #$20
         bcc shell_loop
         sta zpTmp
@@ -61,6 +71,60 @@ do_down:
 :
         jsr hist_show
         jmp shell_loop
+
+; Tab on a blank line: list the class names, then a new prompt.
+do_tab:
+        lda zpLineLen
+        beq do_tab_empty
+        jmp shell_loop          ; auto-complete on text is not done yet
+do_tab_empty:
+        lda #$0d
+        jsr console_write
+        lda #<class_list
+        sta zpPtr
+        lda #>class_list
+        sta zpPtr+1
+        lda #0
+        sta zpSave2            ; 0 = first name on the line
+te_loop:
+        ldy #0
+        lda (zpPtr),y
+        sta zpC
+        iny
+        lda (zpPtr),y
+        sta zpC+1
+        ora zpC
+        beq te_done
+        lda zpSave2
+        beq te_noname
+        lda #' '
+        jsr console_write
+te_noname:
+        lda #1
+        sta zpSave2
+        ldy #CLS_NAME
+        lda (zpC),y
+        sta zpA
+        iny
+        lda (zpC),y
+        sta zpA+1
+        ldy #CLS_NAMELEN
+        lda (zpC),y
+        sta zpSave1
+te_name:
+        ldy #0
+        lda (zpA),y
+        jsr console_write
+        PTR_INC zpA
+        dec zpSave1
+        bne te_name
+        PTR_INC zpPtr
+        PTR_INC zpPtr
+        jmp te_loop
+te_done:
+        lda #$0d
+        jsr console_write
+        jmp new_prompt
 
 do_enter:
         lda #$0d
