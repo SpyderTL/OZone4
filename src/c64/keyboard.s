@@ -20,8 +20,8 @@ keyboard_init:
         lda #$7f
         sta CIA1_ICR            ; no CIA1 interrupts
         lda CIA1_ICR            ; clear flags
-        lda #KEY_NONE
-        sta zpHeld
+        jsr kb_scan             ; keys already down (for example Enter during
+        sta zpHeld              ; System.Reset) must not give an event first
         rts
 
 ; ---------------------------------------------------------------
