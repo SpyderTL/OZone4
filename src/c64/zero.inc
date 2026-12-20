@@ -74,7 +74,6 @@ KEY_UP      = $80          ; up arrow: recall an older command
 KEY_UP_FWD  = $81          ; shift + up arrow: move forward again
 
 ; command history: 8 entries of 128 bytes (length byte, then text)
-HISTBUF     = $1000
 HISTSLOTS   = 8
 
 ; screen code keeps its own pointers
@@ -122,14 +121,24 @@ DATABASE    = $7000
 DATAEND     = $8000
 .endif
 
-; input line buffer
+; fixed buffers: in the PRG build, keep them clear of the code at $0810
+.ifdef PRG_BUILD
+HISTBUF     = $7800
+LINEBUF     = $7c00
+LINEMAX     = 127
+MSGBUF      = $7d00
+MSGSIZE     = 128
+DECBUF      = $7d80
+BITMAP      = $8000
+.else
+HISTBUF     = $1000
 LINEBUF     = $0900
 LINEMAX     = 127
-
-; message buffer for error text
 MSGBUF      = $0b00
 MSGSIZE     = 128
 DECBUF      = $0b80
+BITMAP      = $2000
+.endif
 
 .macro PTR_INC ptr
         inc ptr

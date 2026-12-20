@@ -44,7 +44,7 @@ if [ "$TARGET" != "prg" ]; then
     echo "built build/ozone4.crt ($(stat -c %s build/ozone4.crt) bytes)"
 fi
 
-# PRG build: all code and data in one block at $4000, heap at $A000.
+# PRG build: code starts at $0810 after the BASIC stub, heap at $A000.
 if [ "$TARGET" != "cartridge" ]; then
     for f in ram screen keyboard objects lookup eval classes ints shell devices devices2 files; do
         "$CA65" --cpu 6502 -D PRG_BUILD -I src/c64 -o "build/prg/$f.o" "src/c64/$f.s"
@@ -54,12 +54,13 @@ if [ "$TARGET" != "cartridge" ]; then
         build/prg/eval.o build/prg/classes.o build/prg/ints.o build/prg/shell.o \
         build/prg/devices.o build/prg/devices2.o build/prg/files.o
 
-    # BASIC line 10 SYS 16384 at $0801, zeros up to $4000, then the program.
-    printf '\x01\x08\x0d\x08\x0a\x00\x9e\x20\x31\x36\x33\x38\x34\x00\x00\x00' > build/ozone4.prg
-    truncate -s $((0x4000 - 0x0801 + 2)) build/ozone4.prg
+    # BASIC line 10 SYS 2064 at $0801, zeros up to $0810, then the program.
+    printf '\x01\x08\x0c\x08\x0a\x00\x9e\x20\x32\x30\x36\x34\x00\x00\x00' > build/ozone4.prg
+    truncate -s $((0x0810 - 0x0801 + 2)) build/ozone4.prg
     cat build/prg.bin >> build/ozone4.prg
 
     program_size=$(stat -c %s build/prg.bin)
-    echo "program: $program_size bytes, PRG free: $((24576 - program_size)) bytes"
+    prg_capacity=$((0x7800 - 0x0810))
+    echo "program: $program_size bytes, PRG free: $((prg_capacity - program_size)) bytes"
     echo "built build/ozone4.prg ($(stat -c %s build/ozone4.prg) bytes)"
 fi

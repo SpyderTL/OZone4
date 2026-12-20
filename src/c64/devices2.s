@@ -1614,9 +1614,9 @@ handler_graphics_clear:
         asl
         ora D0
         sta D1
-        lda #<$2000
+        lda #<BITMAP
         sta zpPtr
-        lda #>$2000
+        lda #>BITMAP
         sta zpPtr+1
         lda #$40
         sta zpCount
@@ -1875,7 +1875,7 @@ plot_pixel:
         asl
         ora D6
         sta (zpC),y
-        ; bitmap byte at $2000 + D5*8 + (PY&7)
+        ; bitmap byte at BITMAP + D5*8 + (PY&7)
         lda D5
         asl
         rol D5H
@@ -1889,7 +1889,7 @@ plot_pixel:
         adc D5
         sta zpPtr
         lda D5H
-        adc #$20
+        adc #>BITMAP
         sta zpPtr+1
         lda PX
         and #$07
