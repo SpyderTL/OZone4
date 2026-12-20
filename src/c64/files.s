@@ -600,7 +600,7 @@ file_receive_wait_clock_high:
         lda IEC_DD00
         and #$df
         sta IEC_DD00
-        ldy #80
+        ldy #16                 ; about 200 microseconds: EOI timeout
 file_receive_wait_clock_low:
         lda IEC_DD00
         and #$40
@@ -612,7 +612,10 @@ file_receive_wait_clock_low:
         ora #$20
         and #$ef
         sta IEC_DD00
-        jsr iec_delay_short
+        ldx #16                 ; hold DATA low for about 80 microseconds
+file_receive_eoi_hold:
+        dex
+        bne file_receive_eoi_hold
         lda IEC_DD00
         and #$df
         sta IEC_DD00
