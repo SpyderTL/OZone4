@@ -1,43 +1,65 @@
 #!/usr/bin/env bash
-# Build the OZone4 Commodore 64 cartridge.
+# Build the OZone4 Commodore 64 cartridge and/or PRG image.
+# Usage: ./build.sh [all|cartridge|prg]   (default: all)
 set -e
 cd "$(dirname "$0")"
+
+TARGET="${1:-all}"
+case "$TARGET" in
+    all|cartridge|prg) ;;
+    *) echo "usage: $0 [all|cartridge|prg]" >&2; exit 2 ;;
+esac
 
 CC65="${CC65:-$HOME/AppData/Local/ozone4-tools/cc65}"
 CA65="$CC65/bin/ca65.exe"
 LD65="$CC65/bin/ld65.exe"
 
 mkdir -p build build/prg
-rm -f build/*.o build/payload.bin build/extra.bin build/extra2.bin build/low.bin build/block.bin build/cart.bin build/ozone4.crt build/prg/*.o build/prg.bin build/ozone4.prg
 
-# 1. operating system image, linked to run at $4000
-for f in ram screen keyboard objects lookup eval classes ints shell devices devices2 files; do
-    "$CA65" --cpu 6502 -I src/c64 -o "build/$f.o" "src/c64/$f.s"
-done
-"$LD65" -C src/c64/ram.cfg -o build/payload.bin \
-    build/ram.o build/screen.o build/keyboard.o build/objects.o build/lookup.o \
-    build/eval.o build/classes.o build/ints.o build/shell.o build/devices.o build/devices2.o build/files.o
+if [ "$TARGET" != "prg" ]; then
+    rm -f build/*.o build/payload.bin build/extra.bin build/extra2.bin build/low.bin build/block.bin build/cart.bin build/ozone4.crt
+fi
+if [ "$TARGET" != "cartridge" ]; then
+    rm -f build/prg/*.o build/prg.bin build/ozone4.prg
+fi
 
-# 2. cartridge ROM that copies the image to RAM and starts it
-"$CA65" --cpu 6502 -I src/c64 -o build/cart.o src/c64/cart.s
-"$LD65" -C src/c64/cart.cfg -o build/cart.bin build/cart.o
+# Cartridge build.
+if [ "$TARGET" != "prg" ]; then
+    # 1. operating system image, linked to run at $4000
+    for f in ram screen keyboard objects lookup eval classes ints shell devices devices2 files; do
+        "$CA65" --cpu 6502 -I src/c64 -o "build/$f.o" "src/c64/$f.s"
+    done
+    "$LD65" -C src/c64/ram.cfg -o build/payload.bin \
+        build/ram.o build/screen.o build/keyboard.o build/objects.o build/lookup.o \
+        build/eval.o build/classes.o build/ints.o build/shell.o build/devices.o build/devices2.o build/files.o
 
-# 3. VICE cartridge file
-bash tools/mkcrt.sh build/cart.bin build/ozone4.crt OZone4
+    # 2. cartridge ROM that copies the image to RAM and starts it
+    "$CA65" --cpu 6502 -I src/c64 -o build/cart.o src/c64/cart.s
+    "$LD65" -C src/c64/cart.cfg -o build/cart.bin build/cart.o
 
-# 4. PRG build: all code and data in one block at $4000, heap at $A000.
-for f in ram screen keyboard objects lookup eval classes ints shell devices devices2 files; do
-    "$CA65" --cpu 6502 -D PRG_BUILD -I src/c64 -o "build/prg/$f.o" "src/c64/$f.s"
-done
-"$LD65" -C src/c64/prg.cfg -m build/prg.map -o build/prg.bin \
-    build/prg/ram.o build/prg/screen.o build/prg/keyboard.o build/prg/objects.o build/prg/lookup.o \
-    build/prg/eval.o build/prg/classes.o build/prg/ints.o build/prg/shell.o \
-    build/prg/devices.o build/prg/devices2.o build/prg/files.o
-printf '\000\100' > build/ozone4.prg
-cat build/prg.bin >> build/ozone4.prg
+    # 3. VICE cartridge file
+    bash tools/mkcrt.sh build/cart.bin build/ozone4.crt OZone4
 
-program_size=$(stat -c %s build/prg.bin)
-echo "payload: $(stat -c %s build/payload.bin) bytes"
-echo "built build/ozone4.crt ($(stat -c %s build/ozone4.crt) bytes)"
-echo "program: $program_size bytes, PRG free: $((24576 - program_size)) bytes"
-echo "built build/ozone4.prg ($(stat -c %s build/ozone4.prg) bytes)"
+    echo "payload: $(stat -c %s build/payload.bin) bytes"
+    echo "built build/ozone4.crt ($(stat -c %s build/ozone4.crt) bytes)"
+fi
+
+# PRG build: all code and data in one block at $4000, heap at $A000.
+if [ "$TARGET" != "cartridge" ]; then
+    for f in ram screen keyboard objects lookup eval classes ints shell devices devices2 files; do
+        "$CA65" --cpu 6502 -D PRG_BUILD -I src/c64 -o "build/prg/$f.o" "src/c64/$f.s"
+    done
+    "$LD65" -C src/c64/prg.cfg -m build/prg.map -o build/prg.bin \
+        build/prg/ram.o build/prg/screen.o build/prg/keyboard.o build/prg/objects.o build/prg/lookup.o \
+        build/prg/eval.o build/prg/classes.o build/prg/ints.o build/prg/shell.o \
+        build/prg/devices.o build/prg/devices2.o build/prg/files.o
+
+    # BASIC line 10 SYS 16384 at $0801, zeros up to $4000, then the program.
+    printf '\x01\x08\x0d\x08\x0a\x00\x9e\x20\x31\x36\x33\x38\x34\x00\x00\x00' > build/ozone4.prg
+    truncate -s $((0x4000 - 0x0801 + 2)) build/ozone4.prg
+    cat build/prg.bin >> build/ozone4.prg
+
+    program_size=$(stat -c %s build/prg.bin)
+    echo "program: $program_size bytes, PRG free: $((24576 - program_size)) bytes"
+    echo "built build/ozone4.prg ($(stat -c %s build/ozone4.prg) bytes)"
+fi
