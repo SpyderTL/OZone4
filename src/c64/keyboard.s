@@ -184,12 +184,14 @@ keyboard_enqueue_full:
 ; Keyboard state buffers.  keyboard_previous_matrix is the state at the last
 ; scan, keyboard_current_matrix is the state of the scan just done, and
 ; keyboard_queue holds events.
+.segment "BSS"
 keyboard_previous_matrix:    .res 8
 keyboard_current_matrix:     .res 8
 keyboard_queue:              .res 64
 keyboard_queue_head:         .byte 0
 keyboard_queue_tail:         .byte 0
 keyboard_queue_count:        .byte 0
+.segment "CODE"
 
 ; ---------------------------------------------------------------
 ; Unshifted key map, indexed by column*8+row.  0 = ignore.

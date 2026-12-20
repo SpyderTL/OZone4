@@ -6,10 +6,11 @@
 PX       = $80
 PXH      = $81
 PY       = $82
-PYH     = $83
-PC       = $84
-PLEN     = $86
-PLENH   = $87
+PYH      = $83
+PLEN     = $84
+PLENH    = $85
+PC       = $86
+
 DLX2     = $88
 DLX2H   = $89
 DLY2     = $8a
@@ -49,11 +50,29 @@ D9H      = $7b
 D10      = $7c
 D10H     = $7d
 
+; renderer target and scratch in free zero page
+TGT      = $a0
+TW       = $a1
+TWH      = $a2
+TH       = $a3
+THH      = $a4
+TPTR     = $a5
+TPTRH    = $a6
+V0       = $a7
+V1       = $a8
+V2       = $a9
+V3       = $aa
+V4       = $ab
+V5       = $ac
+V6       = $ad
+V7       = $ae
+
 .export list_class, objectlist_class, boolean_class, bytearray_class, array_instance_methods
 .export device_class, storagedevice_class, removablestorage_class, partition_class
 .export filesystem_class, commodorefilesystem_class, folder_class, file_class
 .export graphicsdevice_class, vic2graphicsdevice_class, displaymode_class
 .export renderer_class, vic2renderer_class, consolerenderer_class
+.export image_class, imagerenderer_class
 .export networkdevice_class, network_class, networkconnection_class
 .export internetconnection_class, internetpacket_class, tcppacket_class
 .export udppacket_class, ipaddress_class
@@ -63,7 +82,7 @@ D10H     = $7d
 .export devices_initialize
 .export iec_send_command_byte, iec_release_bus, iec_delay_short, iec_wait_ack, iec_wait_clock_low, return_this
 .export string_argument, integer_argument, integer_this_value, integer_result, print_bytes
-.import make_string, make_integer16, integer16_to_string, integer16_to_decimal, memory_copy
+.import make_string, make_integer16, integer16_to_string, integer16_to_decimal, memory_copy, multiply_unsigned16
 .import text_to_string, text_get_class, text_create, text_get_name
 .import span_get_this, span_get_result, set_span, allocate_bytes, object_new, is_error
 .import string_class, integer16_class, console_write
@@ -1263,6 +1282,21 @@ consolerenderer_class:
         .word instance_methods_empty
         .word 0
         .word 0, 0, 0
+image_class:
+        .word text_image
+        .byte 5, 0
+        .word 0
+        .word image_instance_methods
+        .word image_static_methods
+        .word 0
+        .word 0, 0, 0
+imagerenderer_class:
+        .word text_image_renderer
+        .byte 13, 0
+        .word renderer_class
+        .word instance_methods_empty
+        .word 0
+        .word 0, 0, 0
 
 graphics_device_instance_methods:
         .word text_set_graphics_mode
@@ -1325,7 +1359,7 @@ renderer_instance_methods:
         .word handler_fill_rectangle
         .word text_draw_image
         .byte 9
-        .word return_this
+        .word handler_draw_image
         .word text_to_string
         .byte 8
         .word handler_object_class_to_string
@@ -1355,6 +1389,27 @@ text_draw_vertical_line: .byte "DrawVerticalLine"
 text_draw_rectangle: .byte "DrawRectangle"
 text_fill_rectangle: .byte "FillRectangle"
 text_draw_image: .byte "DrawImage"
+image_instance_methods:
+        .word text_get_width
+        .byte 8
+        .word handler_image_get_width
+        .word text_get_height
+        .byte 9
+        .word handler_image_get_height
+        .word text_get_renderer
+        .byte 11
+        .word handler_image_get_renderer
+        .word text_get_class
+        .byte 8
+        .word handler_get_class
+        .word 0
+image_static_methods:
+        .word text_create
+        .byte 6
+        .word handler_image_create
+        .word 0
+text_image_renderer: .byte "ImageRenderer"
+text_image = text_image_renderer
 string_mode_text: .byte "320x200, 16 colors"
 string_mode_error_1: .byte "Graphics mode ", 0
 string_mode_error_2: .byte "x", 0
@@ -1586,12 +1641,13 @@ handler_not_supported:
 .segment "EXTRA2"
 enable_graphics:
         lda $dd00
-        ora #$03
+        and #$fc
+        ora #GRAPH_BANK
         sta $dd00
         lda $d011
         ora #$20
         sta $d011
-        lda #$1e
+        lda #$08                ; screen at bank start, bitmap at bank+$2000
         sta $d018
         rts
 
@@ -1622,33 +1678,31 @@ handler_graphics_clear:
         sta zpCount
         lda #$1f
         sta zpCount+1
-graphics_clear_bitmap:
-        ldy #0
         lda #0
-        sta (zpPtr),y
-        PTR_INC zpPtr
-        COUNT_DEC
-        lda zpCount
-        ora zpCount+1
-        bne graphics_clear_bitmap
-        lda #<$0400
+        jsr fill_memory
+        lda #<GRAPH_SCREEN
         sta zpPtr
-        lda #>$0400
+        lda #>GRAPH_SCREEN
         sta zpPtr+1
         lda #$e8
         sta zpCount
         lda #$03
         sta zpCount+1
-graphics_clear_screen:
-        ldy #0
         lda D1
+        jsr fill_memory
+        jmp return_this
+fill_memory:
+        sta V2
+fill_memory_loop:
+        ldy #0
+        lda V2
         sta (zpPtr),y
         PTR_INC zpPtr
         COUNT_DEC
         lda zpCount
         ora zpCount+1
-        bne graphics_clear_screen
-        jmp return_this
+        bne fill_memory_loop
+        rts
 
 handler_graphics_get_modes:
         jsr devices_initialize
@@ -1659,45 +1713,14 @@ handler_graphics_get_modes:
         jmp build_list
 
 handler_graphics_set_mode:
+        lda #<D0
+        sta zpSave1
+        lda #>D0
+        sta zpSave1+1
         ldx #0
-        jsr argument_at
-        bcc :+
-        jmp handler_graphics_set_mode_missing
-        :
-        jsr integer_convert
-        bcc :+
-        jmp handler_graphics_set_mode_done
-        :
-        lda zpF
-        sta D0
-        lda zpF+1
-        sta D0H
-        ldx #1
-        jsr argument_at
-        bcc :+
-        jmp handler_graphics_set_mode_missing
-        :
-        jsr integer_convert
-        bcc :+
-        jmp handler_graphics_set_mode_done
-        :
-        lda zpF
-        sta D1
-        lda zpF+1
-        sta D1H
-        ldx #2
-        jsr argument_at
-        bcc :+
-        jmp handler_graphics_set_mode_missing
-        :
-        jsr integer_convert
-        bcc :+
-        jmp handler_graphics_set_mode_done
-        :
-        lda zpF
-        sta D2
-        lda zpF+1
-        sta D2H
+        ldy #3
+        jsr get_int_args
+        bcs handler_graphics_set_mode_done
         ; match 320, 200, 16
         lda D0
         cmp #$40
@@ -1722,42 +1745,38 @@ handler_graphics_set_mode_bad:
         lda #<string_mode_error_1
         ldx #>string_mode_error_1
         jsr message_add_zero_terminated
-        lda D0
+        lda #0
+        sta V5
+bad_loop:
+        ldy V5
+        lda D0,y
         sta zpA
-        lda D0H
+        iny
+        lda D0,y
         sta zpA+1
         jsr integer16_to_decimal
         lda zpCount
         sta zpD
         jsr message_add_memory
+        ldy V5
+        cpy #4
+        beq bad_suffix
         lda #<string_mode_error_2
         ldx #>string_mode_error_2
-        jsr message_add_zero_terminated
-        lda D1
-        sta zpA
-        lda D1H
-        sta zpA+1
-        jsr integer16_to_decimal
-        lda zpCount
-        sta zpD
-        jsr message_add_memory
+        cpy #0
+        beq :+
         lda #<string_mode_error_3
         ldx #>string_mode_error_3
+:
         jsr message_add_zero_terminated
-        lda D2
-        sta zpA
-        lda D2H
-        sta zpA+1
-        jsr integer16_to_decimal
-        lda zpCount
-        sta zpD
-        jsr message_add_memory
+        inc V5
+        inc V5
+        jmp bad_loop
+bad_suffix:
         lda #<string_mode_error_4
         ldx #>string_mode_error_4
         jsr message_add_zero_terminated
         jmp message_finish
-handler_graphics_set_mode_missing:
-        jmp error_argument_missing
 handler_graphics_set_mode_done:
         rts
 
@@ -1812,270 +1831,340 @@ handler_display_mode_to_string:
         sta zpCount+1
         jmp make_string
 
-; plot one pixel: PX,PY word, PC = color 0..15
-plot_pixel:
-        lda PY
-        lsr
-        lsr
-        lsr
-        sta D0
-        lda D0
-        asl
-        asl
-        asl
-        sta D1
-        lda #0
-        sta D3H
-        lda D1
-        asl
-        rol D3H
-        asl
-        rol D3H
-        sta D3
-        lda D3
-        clc
-        adc D1
-        sta D3
-        lda D3H
-        adc #0
-        sta D3H
-        lda PX
-        sta D4
-        lda PXH
-        sta D4H
-        lsr D4H
-        ror D4
-        lsr D4H
-        ror D4
-        lsr D4H
-        ror D4
-        lda D3
-        clc
-        adc D4
-        sta D5
-        lda D3H
-        adc D4H
-        sta D5H
-        ; attribute byte at $0400 + D5
-        lda D5
-        clc
-        adc #$00
-        sta zpC
-        lda D5H
-        adc #$04
-        sta zpC+1
+; ---------------------------------------------------------------
+; Renderer helpers
+; Set the drawing target from zpThis (the renderer object).
+renderer_setup:
+        ldy #OBJ_CLASS
+        lda (zpThis),y
+        cmp #<imagerenderer_class
+        bne renderer_screen
+        iny
+        lda (zpThis),y
+        cmp #>imagerenderer_class
+        bne renderer_screen
+        ; ImageRenderer data: width, height, pixel data pointer.
+        jsr span_get_this
         ldy #0
-        lda (zpC),y
+        lda (zpA),y
+        sta TW
+        iny
+        lda (zpA),y
+        sta TWH
+        iny
+        lda (zpA),y
+        sta TH
+        iny
+        lda (zpA),y
+        sta THH
+        iny
+        lda (zpA),y
+        sta TPTR
+        iny
+        lda (zpA),y
+        sta TPTRH
+        lda #1
+        sta TGT
+        rts
+renderer_screen:
+        lda #0
+        sta TGT
+        lda #$40
+        sta TW
+        lda #$01
+        sta TWH
+        lda #200
+        sta TH
+        lda #0
+        sta THH
+        rts
+
+; X = argument index. Out: zpF = Integer16 value; carry set on error.
+get_int_arg:
+        jsr argument_at
+        bcc get_int_arg_ok
+        jsr error_argument_missing
+        sec
+        rts
+get_int_arg_ok:
+        jmp integer_convert
+
+; X = first arg index, Y = count, zpSave1 = destination.
+; Store Integer16 values at consecutive addresses. Carry set on error.
+; X is left at the next argument index.
+get_int_args:
+        sty V5
+gi_loop:
+        jsr argument_at
+        bcc gi_have
+        jsr error_argument_missing
+        sec
+        rts
+gi_have:
+        jsr integer_convert
+        bcs gi_fail
+        ldy #0
+        lda zpF
+        sta (zpSave1),y
+        iny
+        lda zpF+1
+        sta (zpSave1),y
+        inc zpSave1
+        inc zpSave1
+        inx
+        dec V5
+        bne gi_loop
+        clc
+gi_fail:
+        rts
+
+; zpF = color value -> PC (0..15 on the VIC-II, 0..255 on an image).
+set_color:
+        lda zpF
+        ldx TGT
+        beq set_color_screen
+        sta PC
+        rts
+set_color_screen:
         and #$0f
-        sta D6
+        sta PC
+        rts
+
+; Carry set when PX/PY is outside the current target.
+check_xy:
+        lda PXH
+        bmi check_xy_bad
+        cmp TWH
+        bcc check_xy_x_ok
+        bne check_xy_bad
+        lda PX
+        cmp TW
+        bcs check_xy_bad
+check_xy_x_ok:
+        lda PYH
+        bmi check_xy_bad
+        cmp THH
+        bcc check_xy_y_ok
+        bne check_xy_bad
+        lda PY
+        cmp TH
+        bcs check_xy_bad
+check_xy_y_ok:
+        clc
+        rts
+check_xy_bad:
+        sec
+        rts
+
+; V0/V1 <= TW or TH? Carry set when greater.
+check_le_width:
+        lda V1
+        cmp TWH
+        bcc check_le_ok
+        bne check_le_bad
+        lda V0
+        cmp TW
+        bcc check_le_ok
+        beq check_le_ok
+check_le_bad:
+        sec
+        rts
+check_le_height:
+        lda V1
+        cmp THH
+        bcc check_le_ok
+        bne check_le_bad
+        lda V0
+        cmp TH
+        bcc check_le_ok
+        beq check_le_ok
+        sec
+        rts
+check_le_ok:
+        clc
+        rts
+
+; Plot one pixel at PX/PY with color PC on the current target.
+plot_pixel:
+        lda TGT
+        beq :+
+        jmp plot_pixel_image
+:
+        ; VIC-II hires bitmap, 320x200.
+        lda PY
+        lsr a
+        lsr a
+        lsr a
+        sta V0
+        asl a
+        asl a
+        clc
+        adc V0                  ; row * 5
+        sta V0
+        lda #0
+        sta V1
+        asl V0
+        rol V1
+        asl V0
+        rol V1
+        asl V0
+        rol V1                  ; row * 40
+        lda PX
+        lsr a
+        lsr a
+        lsr a
+        sta V3
+        lda PXH
+        beq :+
+        lda V3
+        ora #$20                ; x >= 256: add 32 cells
+        sta V3
+:
+        lda V0
+        clc
+        adc V3
+        sta V0
+        lda V1
+        adc #0
+        sta V1
+        ; screen byte: high nibble = foreground, low nibble = background
+        lda V0
+        clc
+        adc #<GRAPH_SCREEN
+        sta V3
+        lda V1
+        adc #>GRAPH_SCREEN
+        sta V4
+        ldy #0
+        lda (V3),y
+        and #$0f
+        sta V5
         lda PC
-        asl
-        asl
-        asl
-        asl
-        ora D6
-        sta (zpC),y
-        ; bitmap byte at BITMAP + D5*8 + (PY&7)
-        lda D5
-        asl
-        rol D5H
-        asl
-        rol D5H
-        asl
-        rol D5H
+        asl a
+        asl a
+        asl a
+        asl a
+        ora V5
+        sta (V3),y
+        ; bitmap byte: cell * 8 + (y & 7)
+        asl V0
+        rol V1
+        asl V0
+        rol V1
+        asl V0
+        rol V1
         lda PY
         and #$07
         clc
-        adc D5
-        sta zpPtr
-        lda D5H
+        adc V0
+        sta V3
+        lda V1
         adc #>BITMAP
-        sta zpPtr+1
+        sta V4
         lda PX
         and #$07
         tax
         lda pixel_bit_mask,x
-        sta D6
         ldy #0
-        lda (zpPtr),y
-        ora D6
-        sta (zpPtr),y
+        ora (V3),y
+        sta (V3),y
+        rts
+plot_pixel_image:
+        ; offset = y * width + x
+        lda PY
+        sta zpA
+        lda PYH
+        sta zpA+1
+        lda TW
+        sta zpB
+        lda TWH
+        sta zpB+1
+        jsr multiply_unsigned16
+        lda PX
+        clc
+        adc zpC
+        sta V3
+        lda PXH
+        adc zpC+1
+        sta V4
+        lda V3
+        clc
+        adc TPTR
+        sta V3
+        lda V4
+        adc TPTRH
+        sta V4
+        ldy #0
+        lda PC
+        sta (V3),y
         rts
 pixel_bit_mask: .byte $80, $40, $20, $10, $08, $04, $02, $01
 
-; Check x in A/D? helpers for coords
-; out_of_range helper
 handler_out_of_bounds:
         jmp error_index_range
 
-; SetPixel(x, y, color)
+; SetPixel(x,y,color)
 handler_set_pixel_common:
+        jsr renderer_setup
+        lda #<PX
+        sta zpSave1
+        lda #>PX
+        sta zpSave1+1
         ldx #0
-        jsr argument_at
-        bcc :+
-        jmp handler_set_pixel_missing
-        :
-        jsr integer_convert
-        bcc :+
-        jmp handler_set_pixel_done
-        :
-        lda zpF
-        sta PX
-        lda zpF+1
-        sta PXH
-        ldx #1
-        jsr argument_at
-        bcc :+
-        jmp handler_set_pixel_missing
-        :
-        jsr integer_convert
-        bcc :+
-        jmp handler_set_pixel_done
-        :
-        lda zpF
-        sta PY
-        lda zpF+1
-        sta PYH
-        ldx #2
-        jsr argument_at
-        bcc :+
-        jmp handler_set_pixel_missing
-        :
-        jsr integer_convert
-        bcc :+
-        jmp handler_set_pixel_done
-        :
-        lda zpF
-        and #$0f
-        sta PC
-        jsr check_coordinates
-        bcc :+
-        jmp handler_out_of_bounds
-        :
+        ldy #2
+        jsr get_int_args
+        bcs set_pixel_done
+        jsr get_int_arg
+        bcs set_pixel_done
+        jsr set_color
+        jsr check_xy
+        bcs set_pixel_bounds
         jsr plot_pixel
         jmp return_this
-handler_set_pixel_missing:
-        jmp error_argument_missing
-handler_set_pixel_done:
-        rts
-
-; carry set when PX/PY outside 320x200
-check_coordinates:
-        lda PXH
-        bmi check_coordinates_bad
-        cmp #1
-        bcc check_coordinates_x_ok
-        bne check_coordinates_bad
-        lda PX
-        cmp #$40
-        bcs check_coordinates_bad
-check_coordinates_x_ok:
-        lda PYH
-        bne check_coordinates_bad
-        lda PY
-        cmp #200
-        bcs check_coordinates_bad
-        clc
-        rts
-check_coordinates_bad:
-        sec
+set_pixel_bounds:
+        jmp handler_out_of_bounds
+set_pixel_done:
         rts
 
 ; DrawHorizontalLine(x,y,len,color)
 handler_draw_horizontal_line:
+        jsr renderer_setup
+        lda #<PX
+        sta zpSave1
+        lda #>PX
+        sta zpSave1+1
         ldx #0
-        jsr argument_at
-        bcc :+
-        jmp draw_horizontal_line_missing
-        :
-        jsr integer_convert
-        bcc :+
-        jmp draw_horizontal_line_done
-        :
-        lda zpF
-        sta PX
-        lda zpF+1
-        sta PXH
-        ldx #1
-        jsr argument_at
-        bcc :+
-        jmp draw_horizontal_line_missing
-        :
-        jsr integer_convert
-        bcc :+
-        jmp draw_horizontal_line_done
-        :
-        lda zpF
-        sta PY
-        lda zpF+1
-        sta PYH
-        ldx #2
-        jsr argument_at
-        bcc :+
-        jmp draw_horizontal_line_missing
-        :
-        jsr integer_convert
-        bcc :+
-        jmp draw_horizontal_line_done
-        :
-        lda zpF
-        sta PLEN
-        lda zpF+1
-        sta PLENH
-        ldx #3
-        jsr argument_at
-        bcc :+
-        jmp draw_horizontal_line_missing
-        :
-        jsr integer_convert
-        bcc :+
-        jmp draw_horizontal_line_done
-        :
-        lda zpF
-        and #$0f
-        sta PC
-        jsr check_coordinates
-        bcc :+
-        jmp handler_out_of_bounds
-        :
+        ldy #3
+        jsr get_int_args
+        bcs hline_done
+        jsr get_int_arg
+        bcs hline_done
+        jsr set_color
+        jsr check_xy
+        bcs hline_bounds
         lda PLENH
-        bpl :+
-        jmp handler_out_of_bounds
-        :
+        bmi hline_bounds
         lda PX
         clc
         adc PLEN
-        sta D0
+        sta V0
         lda PXH
         adc PLENH
-        sta D0H
-        lda D0H
-        bpl :+
-        jmp handler_out_of_bounds
-        :
-        cmp #1
-        bcc draw_horizontal_line_ok
-        beq :+
-        jmp handler_out_of_bounds
-        :
-        lda D0
-        cmp #$40
-        bcc :+
-        jmp handler_out_of_bounds
-        :
-draw_horizontal_line_ok:
+        bcs hline_bounds
+        sta V1
+        jsr check_le_width
+        bcs hline_bounds
         jsr draw_horizontal_line_raw
         jmp return_this
-draw_horizontal_line_missing:
-        jmp error_argument_missing
-draw_horizontal_line_done:
+hline_bounds:
+        jmp handler_out_of_bounds
+hline_done:
         rts
-
 draw_horizontal_line_raw:
         lda PLEN
         ora PLENH
-        beq draw_horizontal_line_raw_done
-draw_horizontal_line_raw_loop:
+        beq draw_hline_done
+draw_hline_loop:
         jsr plot_pixel
         inc PX
         bne :+
@@ -2088,98 +2177,49 @@ draw_horizontal_line_raw_loop:
         dec PLEN
         lda PLEN
         ora PLENH
-        bne draw_horizontal_line_raw_loop
-draw_horizontal_line_raw_done:
+        bne draw_hline_loop
+draw_hline_done:
         rts
 
+; DrawVerticalLine(x,y,len,color)
 handler_draw_vertical_line:
+        jsr renderer_setup
+        lda #<PX
+        sta zpSave1
+        lda #>PX
+        sta zpSave1+1
         ldx #0
-        jsr argument_at
-        bcc :+
-        jmp draw_vertical_line_missing
-        :
-        jsr integer_convert
-        bcc :+
-        jmp draw_vertical_line_done
-        :
-        lda zpF
-        sta PX
-        lda zpF+1
-        sta PXH
-        ldx #1
-        jsr argument_at
-        bcc :+
-        jmp draw_vertical_line_missing
-        :
-        jsr integer_convert
-        bcc :+
-        jmp draw_vertical_line_done
-        :
-        lda zpF
-        sta PY
-        lda zpF+1
-        sta PYH
-        ldx #2
-        jsr argument_at
-        bcc :+
-        jmp draw_vertical_line_missing
-        :
-        jsr integer_convert
-        bcc :+
-        jmp draw_vertical_line_done
-        :
-        lda zpF
-        sta PLEN
-        lda zpF+1
-        sta PLENH
-        ldx #3
-        jsr argument_at
-        bcc :+
-        jmp draw_vertical_line_missing
-        :
-        jsr integer_convert
-        bcc :+
-        jmp draw_vertical_line_done
-        :
-        lda zpF
-        and #$0f
-        sta PC
-        jsr check_coordinates
-        bcc :+
-        jmp handler_out_of_bounds
-        :
+        ldy #3
+        jsr get_int_args
+        bcs vline_done
+        jsr get_int_arg
+        bcs vline_done
+        jsr set_color
+        jsr check_xy
+        bcs vline_bounds
         lda PLENH
-        bpl :+
-        jmp handler_out_of_bounds
-        :
+        bmi vline_bounds
         lda PY
         clc
         adc PLEN
-        sta D0
+        sta V0
         lda PYH
         adc PLENH
-        sta D0H
-        beq :+
-        jmp handler_out_of_bounds
-        :
-        lda D0
-        cmp #200
-        bcc :+
-        jmp handler_out_of_bounds
-        :
-draw_vertical_line_ok:
+        bcs vline_bounds
+        sta V1
+        jsr check_le_height
+        bcs vline_bounds
         jsr draw_vertical_line_raw
         jmp return_this
-draw_vertical_line_missing:
-        jmp error_argument_missing
-draw_vertical_line_done:
+vline_bounds:
+        jmp handler_out_of_bounds
+vline_done:
         rts
-
 draw_vertical_line_raw:
         lda PLEN
         ora PLENH
-        beq draw_vertical_line_raw_done
-draw_vertical_line_raw_loop:
+        beq draw_vline_done
+draw_vline_loop:
         jsr plot_pixel
         inc PY
         bne :+
@@ -2192,21 +2232,70 @@ draw_vertical_line_raw_loop:
         dec PLEN
         lda PLEN
         ora PLENH
-        bne draw_vertical_line_raw_loop
-draw_vertical_line_raw_done:
+        bne draw_vline_loop
+draw_vline_done:
+        rts
+
+; Parse x,y,w,h,color into D0..D3, PC. Carry set on error.
+rectangle_arguments:
+        lda #<D0
+        sta zpSave1
+        lda #>D0
+        sta zpSave1+1
+        ldx #0
+        ldy #4
+        jsr get_int_args
+        bcs rectangle_arguments_fail
+        jsr get_int_arg
+        bcs rectangle_arguments_fail
+        jsr set_color
+        clc
+        rts
+rectangle_arguments_fail:
+        sec
+        rts
+
+; Carry set when the rectangle D0..D3 is invalid for the target.
+check_rectangle:
+        lda D0H
+        ora D1H
+        ora D2H
+        ora D3H
+        bmi check_rectangle_bad
+        lda D2
+        ora D2H
+        beq check_rectangle_bad
+        lda D3
+        ora D3H
+        beq check_rectangle_bad
+        lda D0
+        clc
+        adc D2
+        sta V0
+        lda D0H
+        adc D2H
+        bcs check_rectangle_bad
+        sta V1
+        jsr check_le_width
+        bcs check_rectangle_bad
+        lda D1
+        clc
+        adc D3
+        sta V0
+        lda D1H
+        adc D3H
+        bcs check_rectangle_bad
+        sta V1
+        jsr check_le_height
+        bcs check_rectangle_bad
+        clc
+        rts
+check_rectangle_bad:
+        sec
         rts
 
 ; DrawRectangle(x,y,w,h,color)
-handler_draw_rectangle:
-        jsr rectangle_arguments
-        bcc :+
-        jmp handler_draw_rectangle_done
-        :
-        jsr check_rectangle
-        bcc :+
-        jmp handler_out_of_bounds
-        :
-        ; top
+load_h_rect:
         lda D0
         sta PX
         lda D0H
@@ -2219,17 +2308,42 @@ handler_draw_rectangle:
         sta PLEN
         lda D2H
         sta PLENH
-        jsr draw_horizontal_line_raw
-        ; bottom
+        rts
+load_v_rect:
         lda D0
         sta PX
         lda D0H
         sta PXH
         lda D1
+        sta PY
+        lda D1H
+        sta PYH
+        lda D3
+        sta PLEN
+        lda D3H
+        sta PLENH
+        rts
+
+handler_draw_rectangle:
+        jsr renderer_setup
+        jsr rectangle_arguments
+        bcc :+
+        jmp draw_rectangle_done
+:
+        jsr check_rectangle
+        bcc :+
+        jmp draw_rectangle_bounds
+:
+        ; top edge
+        jsr load_h_rect
+        jsr draw_horizontal_line_raw
+        ; bottom edge at y + h - 1
+        jsr load_h_rect
+        lda PY
         clc
         adc D3
         sta PY
-        lda D1H
+        lda PYH
         adc D3H
         sta PYH
         lda PY
@@ -2237,31 +2351,17 @@ handler_draw_rectangle:
         dec PYH
 :
         dec PY
-        lda D2
-        sta PLEN
-        lda D2H
-        sta PLENH
         jsr draw_horizontal_line_raw
-        ; left
-        lda D0
-        sta PX
-        lda D0H
-        sta PXH
-        lda D1
-        sta PY
-        lda D1H
-        sta PYH
-        lda D3
-        sta PLEN
-        lda D3H
-        sta PLENH
+        ; left edge
+        jsr load_v_rect
         jsr draw_vertical_line_raw
-        ; right
-        lda D0
+        ; right edge at x + w - 1
+        jsr load_v_rect
+        lda PX
         clc
         adc D2
         sta PX
-        lda D0H
+        lda PXH
         adc D2H
         sta PXH
         lda PX
@@ -2269,42 +2369,22 @@ handler_draw_rectangle:
         dec PXH
 :
         dec PX
-        lda D1
-        sta PY
-        lda D1H
-        sta PYH
-        lda D3
-        sta PLEN
-        lda D3H
-        sta PLENH
         jsr draw_vertical_line_raw
         jmp return_this
-handler_draw_rectangle_done:
+draw_rectangle_bounds:
+        jmp handler_out_of_bounds
+draw_rectangle_done:
         rts
 
 ; FillRectangle(x,y,w,h,color)
 handler_fill_rectangle:
+        jsr renderer_setup
         jsr rectangle_arguments
-        bcc :+
-        jmp handler_fill_rectangle_done
-        :
+        bcs fill_rectangle_done
         jsr check_rectangle
-        bcc :+
-        jmp handler_out_of_bounds
-        :
-handler_fill_rectangle_row:
-        lda D0
-        sta PX
-        lda D0H
-        sta PXH
-        lda D1
-        sta PY
-        lda D1H
-        sta PYH
-        lda D2
-        sta PLEN
-        lda D2H
-        sta PLENH
+        bcs fill_rectangle_bounds
+fill_rectangle_row:
+        jsr load_h_rect
         jsr draw_horizontal_line_raw
         inc D1
         bne :+
@@ -2317,233 +2397,80 @@ handler_fill_rectangle_row:
         dec D3
         lda D3
         ora D3H
-        bne handler_fill_rectangle_row
+        bne fill_rectangle_row
         jmp return_this
-handler_fill_rectangle_done:
-        rts
-
-; args x,y,w,h,color -> D0=x,D1=y,D2=w,D3=h,PC=color; carry set on missing
-rectangle_arguments:
-        ldx #0
-        jsr argument_at
-        bcc :+
-        jmp rectangle_arguments_missing
-        :
-        jsr integer_convert
-        bcs rectangle_arguments_error
-        lda zpF
-        sta D0
-        lda zpF+1
-        sta D0H
-        ldx #1
-        jsr argument_at
-        bcc :+
-        jmp rectangle_arguments_missing
-        :
-        jsr integer_convert
-        bcs rectangle_arguments_error
-        lda zpF
-        sta D1
-        lda zpF+1
-        sta D1H
-        ldx #2
-        jsr argument_at
-        bcc :+
-        jmp rectangle_arguments_missing
-        :
-        jsr integer_convert
-        bcs rectangle_arguments_error
-        lda zpF
-        sta D2
-        lda zpF+1
-        sta D2H
-        ldx #3
-        jsr argument_at
-        bcc :+
-        jmp rectangle_arguments_missing
-        :
-        jsr integer_convert
-        bcs rectangle_arguments_error
-        lda zpF
-        sta D3
-        lda zpF+1
-        sta D3H
-        ldx #11
-        jsr argument_at
-        bcc :+
-        jmp rectangle_arguments_missing
-        :
-        jsr integer_convert
-        bcs rectangle_arguments_error
-        lda zpF
-        and #$0f
-        sta PC
-        clc
-        rts
-rectangle_arguments_missing:
-        jmp error_argument_missing
-rectangle_arguments_error:
-        sec
-        rts
-
-; carry set when rectangle invalid
-check_rectangle:
-        lda D0H
-        bmi check_rectangle_bad
-        lda D1H
-        bmi check_rectangle_bad
-        lda D2H
-        bmi check_rectangle_bad
-        lda D3H
-        bmi check_rectangle_bad
-        lda D2
-        ora D2H
-        beq check_rectangle_bad
-        lda D3
-        ora D3H
-        beq check_rectangle_bad
-        ; x+w <= 320
-        lda D0
-        clc
-        adc D2
-        sta zpC
-        lda D0H
-        adc D2H
-        sta zpC+1
-        lda zpC+1
-        bmi check_rectangle_bad
-        cmp #1
-        bcc :+
-        bne check_rectangle_bad
-        lda zpC
-        cmp #$40
-        bcs check_rectangle_bad
-:
-        ; y+h <= 200
-        lda D1
-        clc
-        adc D3
-        sta zpC
-        lda D1H
-        adc D3H
-        sta zpC+1
-        bne check_rectangle_bad
-        lda zpC
-        cmp #200
-        bcs check_rectangle_bad
-        clc
-        rts
-check_rectangle_bad:
-        sec
+fill_rectangle_bounds:
+        jmp handler_out_of_bounds
+fill_rectangle_done:
         rts
 
 ; DrawLine(x1,y1,x2,y2,color)
 handler_draw_line:
+        jsr renderer_setup
+        lda #<D0
+        sta zpSave1
+        lda #>D0
+        sta zpSave1+1
         ldx #0
-        jsr argument_at
-        bcc :+
-        jmp draw_line_missing
-        :
-        jsr integer_convert
+        ldy #4
+        jsr get_int_args
         bcc :+
         jmp draw_line_done
-        :
-        lda zpF
+:
+        jsr get_int_arg
+        bcc :+
+        jmp draw_line_done
+:
+        jsr set_color
+        ; check both end points
+        lda D0
         sta PX
-        lda zpF+1
+        lda D0H
         sta PXH
-        ldx #1
-        jsr argument_at
-        bcc :+
-        jmp draw_line_missing
-        :
-        jsr integer_convert
-        bcc :+
-        jmp draw_line_done
-        :
-        lda zpF
+        lda D1
         sta PY
-        lda zpF+1
+        lda D1H
         sta PYH
-        ldx #2
-        jsr argument_at
+        jsr check_xy
         bcc :+
-        jmp draw_line_missing
-        :
-        jsr integer_convert
-        bcc :+
-        jmp draw_line_done
-        :
-        lda zpF
-        sta DLX2
-        lda zpF+1
-        sta DLX2H
-        ldx #3
-        jsr argument_at
-        bcc :+
-        jmp draw_line_missing
-        :
-        jsr integer_convert
-        bcc :+
-        jmp draw_line_done
-        :
-        lda zpF
-        sta DLY2
-        lda zpF+1
-        sta DLY2H
-        ldx #4
-        jsr argument_at
-        bcc :+
-        jmp draw_line_missing
-        :
-        jsr integer_convert
-        bcc :+
-        jmp draw_line_done
-        :
-        lda zpF
-        and #$0f
-        sta PC
-        jsr check_coordinates
-        bcc :+
-        jmp handler_out_of_bounds
-        :
-        lda DLX2
+        jmp draw_line_bounds
+:
+        lda D2
         sta PX
-        lda DLX2H
+        lda D2H
         sta PXH
-        lda DLY2
+        lda D3
         sta PY
-        lda DLY2H
+        lda D3H
         sta PYH
-        jsr check_coordinates
+        jsr check_xy
         bcc :+
-        jmp handler_out_of_bounds
-        :
-        ; restore start
-        ldx #0
-        jsr argument_at
-        jsr integer_convert
-        lda zpF
+        jmp draw_line_bounds
+:
+        ; restore start point
+        lda D0
         sta PX
-        lda zpF+1
+        lda D0H
         sta PXH
-        ldx #1
-        jsr argument_at
-        jsr integer_convert
-        lda zpF
+        lda D1
         sta PY
-        lda zpF+1
+        lda D1H
         sta PYH
-        ; dx = abs(x2-x1)
-        lda DLX2
+        ; dx = abs(x2 - x1)
+        lda D2
         sec
         sbc PX
         sta DDX
-        lda DLX2H
+        lda D2H
         sbc PXH
         sta DDXH
-        bpl draw_line_delta_x_positive
-        ; negate
+        bmi draw_line_dx_negative
+        lda #1
+        sta DSX
+        lda #0
+        sta DSXH
+        jmp draw_line_dy
+draw_line_dx_negative:
         sec
         lda #0
         sbc DDX
@@ -2554,41 +2481,20 @@ handler_draw_line:
         lda #$ff
         sta DSX
         sta DSXH
-        jmp draw_line_delta_y
-draw_line_delta_x_positive:
-        lda #1
-        sta DSX
-        lda #0
-        sta DSXH
-draw_line_delta_y:
-        ; dy = -abs(y2-y1) in DDY
-        lda DLY2
+draw_line_dy:
+        ; dy = y2 - y1; use DDY = -abs(dy)
+        lda D3
         sec
         sbc PY
         sta DDY
-        lda DLY2H
+        lda D3H
         sbc PYH
         sta DDYH
-        bpl draw_line_delta_y_positive
-        ; y2<y1 -> negate to abs, sy=-1
-        sec
-        lda #0
-        sbc DDY
-        sta DDY
-        lda #0
-        sbc DDYH
-        sta DDYH
-        lda #$ff
-        sta DSY
-        sta DSYH
-        jmp draw_line_delta_y_negative
-draw_line_delta_y_positive:
+        bmi draw_line_dy_negative
         lda #1
         sta DSY
         lda #0
         sta DSYH
-draw_line_delta_y_negative:
-        ; DDY = -abs
         sec
         lda #0
         sbc DDY
@@ -2596,7 +2502,12 @@ draw_line_delta_y_negative:
         lda #0
         sbc DDYH
         sta DDYH
-        ; err = dx + dy
+        jmp draw_line_err
+draw_line_dy_negative:
+        lda #$ff
+        sta DSY
+        sta DSYH
+draw_line_err:
         lda DDX
         clc
         adc DDY
@@ -2606,18 +2517,17 @@ draw_line_delta_y_negative:
         sta DERRH
 draw_line_loop:
         jsr plot_pixel
-        ; compare PX==DLX2 && PY==DLY2
         lda PX
-        cmp DLX2
+        cmp D2
         bne draw_line_step
         lda PXH
-        cmp DLX2H
+        cmp D2H
         bne draw_line_step
         lda PY
-        cmp DLY2
+        cmp D3
         bne draw_line_step
         lda PYH
-        cmp DLY2H
+        cmp D3H
         bne draw_line_step
         jmp return_this
 draw_line_step:
@@ -2627,14 +2537,12 @@ draw_line_step:
         lda DERRH
         rol
         sta DE2H
-        ; if e2 >= dy (signed): compare DE2 - DDY >= 0
-        sec
         lda DE2
+        sec
         sbc DDY
         lda DE2H
         sbc DDYH
-        bmi draw_line_no_y_step
-        ; err += dy
+        bmi draw_line_no_x
         lda DERR
         clc
         adc DDY
@@ -2642,7 +2550,6 @@ draw_line_step:
         lda DERRH
         adc DDYH
         sta DERRH
-        ; x += sx
         lda PX
         clc
         adc DSX
@@ -2650,22 +2557,18 @@ draw_line_step:
         lda PXH
         adc DSXH
         sta PXH
-draw_line_no_y_step:
-        ; if e2 <= dx (signed): DE2 - DDX <= 0 => DE2 - DDX has sign or zero
-        sec
+draw_line_no_x:
         lda DE2
+        sec
         sbc DDX
+        tax
         lda DE2H
         sbc DDXH
-        bmi draw_line_no_x_step
-        beq draw_line_no_x_step
-        jmp draw_line_loop
-draw_line_no_x_step:
-        ; careful: condition e2 <= dx -> subtract gives <=0 => if result positive then skip
-        ; above bmi/draw_line_no_x_step reversed; fix: check positive
-        jmp draw_line_y_up
-draw_line_y_up:
-        ; err += dx
+        bmi draw_line_y_step
+        bne draw_line_loop
+        txa
+        bne draw_line_loop
+draw_line_y_step:
         lda DERR
         clc
         adc DDX
@@ -2681,10 +2584,243 @@ draw_line_y_up:
         adc DSYH
         sta PYH
         jmp draw_line_loop
-draw_line_missing:
-        jmp error_argument_missing
+draw_line_bounds:
+        jmp handler_out_of_bounds
 draw_line_done:
         rts
+
+; DrawImage(image, x, y)
+handler_draw_image:
+        jsr renderer_setup
+        ldx #0
+        jsr argument_at
+        bcc :+
+        jmp draw_image_missing
+:
+        ldy #OBJ_START
+        lda (zpArg),y
+        sta zpB
+        iny
+        lda (zpArg),y
+        sta zpB+1
+        ldy #0
+:
+        lda (zpB),y
+        sta D4,y
+        iny
+        cpy #4
+        bne :-
+        lda zpB
+        clc
+        adc #4
+        sta D9
+        lda zpB+1
+        adc #0
+        sta D9H
+        lda #<D0
+        sta zpSave1
+        lda #>D0
+        sta zpSave1+1
+        ldx #1
+        ldy #2
+        jsr get_int_args
+        bcs draw_image_done
+        lda D4
+        ora D4H
+        beq draw_image_done
+        lda D5
+        ora D5H
+        beq draw_image_done
+        lda D1
+        sta PY
+        lda D1H
+        sta PYH
+draw_image_row:
+        lda D0
+        sta PX
+        lda D0H
+        sta PXH
+        lda D4
+        sta D8
+        lda D4H
+        sta D8H
+draw_image_col:
+        ldy #0
+        lda (D9),y
+        inc D9
+        bne :+
+        inc D9H
+:
+        ldx TGT
+        bne :+
+        and #$0f
+:
+        sta PC
+        jsr check_xy
+        bcs draw_image_skip
+        jsr plot_pixel
+draw_image_skip:
+        inc PX
+        bne :+
+        inc PXH
+:
+        lda D8
+        bne :+
+        dec D8H
+:
+        dec D8
+        lda D8
+        ora D8H
+        bne draw_image_col
+        inc PY
+        bne :+
+        inc PYH
+:
+        lda D5
+        bne :+
+        dec D5H
+:
+        dec D5
+        lda D5
+        ora D5H
+        bne draw_image_row
+draw_image_done:
+        jmp return_this
+draw_image_missing:
+        jmp error_argument_missing
+
+; ---------------------------------------------------------------
+; Image class methods
+; Image.Create(width, height)
+handler_image_create:
+        lda #<D0
+        sta zpSave1
+        lda #>D0
+        sta zpSave1+1
+        ldx #0
+        ldy #2
+        jsr get_int_args
+        bcc :+
+        jmp image_create_done
+:
+        lda D0H
+        ora D1H
+        bpl :+
+        jmp image_create_bad
+:
+        lda D0
+        sta zpA
+        lda D0H
+        sta zpA+1
+        lda D1
+        sta zpB
+        lda D1H
+        sta zpB+1
+        jsr multiply_unsigned16
+        lda zpD
+        ora zpD+1
+        bne image_create_oom
+        lda zpC
+        clc
+        adc #4
+        sta zpCount
+        lda zpC+1
+        adc #0
+        sta zpCount+1
+        bcs image_create_oom
+        jsr allocate_bytes
+        bcs image_create_oom
+        lda zpCount
+        sta zpSave2
+        lda zpCount+1
+        sta zpSave2+1
+        lda zpC
+        sta zpPtr
+        lda zpC+1
+        sta zpPtr+1
+        ldy #0
+image_create_zero:
+        lda #0
+        sta (zpPtr),y
+        PTR_INC zpPtr
+        COUNT_DEC
+        lda zpCount
+        ora zpCount+1
+        bne image_create_zero
+        lda #<image_class
+        ldx #>image_class
+        jsr object_new
+        bcs image_create_oom
+        lda zpSave2
+        sta zpCount
+        lda zpSave2+1
+        sta zpCount+1
+        jsr set_span
+        ldy #0
+:
+        lda D0,y
+        sta (zpC),y
+        iny
+        cpy #4
+        bne :-
+image_create_done:
+        rts
+image_create_bad:
+        jmp error_argument_type
+image_create_oom:
+        jmp error_out_of_memory
+
+handler_image_get_width:
+        lda #0
+        sta zpF
+        sta zpF+1
+        jmp display_mode_value
+handler_image_get_height:
+        lda #2
+        sta zpF
+        lda #0
+        sta zpF+1
+        jmp display_mode_value
+
+handler_image_get_renderer:
+        jsr span_get_this
+        lda zpA
+        sta zpB
+        lda zpA+1
+        sta zpB+1
+        lda #6
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        jsr allocate_bytes
+        bcs image_renderer_fail
+        lda #<imagerenderer_class
+        ldx #>imagerenderer_class
+        jsr object_new
+        bcs image_renderer_fail
+        ldy #0
+:
+        lda (zpB),y
+        sta (zpC),y
+        iny
+        cpy #4
+        bne :-
+        lda zpB
+        clc
+        adc #4
+        sta (zpC),y
+        iny
+        lda zpB+1
+        adc #0
+        sta (zpC),y
+        lda #6
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        jsr set_span
+        rts
+image_renderer_fail:
+        jmp error_out_of_memory
 
 ; audio classes
 .segment "EXTRA2"
@@ -2724,18 +2860,19 @@ name_kind_audio: .byte "audio"
 
 ; ---------------------------------------------------------------
 ; device objects and System.Get*Devices
-device_ready:     .byte 0
-device_graphics_object:  .word 0
-device_console_object:   .word 0
-device_keyboard_object:  .word 0
-device_clock_object:     .word 0
-device_partition_object:      .word 0
-device_file_system_object:        .word 0
-device_mode_object:      .word 0
-device_renderer_object:    .word 0
-device_audio_object:     .word 0
-boolean_true_object: .word 0
-boolean_false_object:.word 0
+.segment "BSS"
+device_ready:     .res 1
+device_graphics_object:  .res 2
+device_console_object:   .res 2
+device_keyboard_object:  .res 2
+device_clock_object:     .res 2
+device_partition_object:      .res 2
+device_file_system_object:        .res 2
+device_mode_object:      .res 2
+device_renderer_object:    .res 2
+device_audio_object:     .res 2
+boolean_true_object: .res 2
+boolean_false_object:.res 2
 all_devices_table:       .res 20
 graphics_devices_table:  .res 4
 console_devices_table:   .res 4
@@ -2745,6 +2882,7 @@ network_devices_table:   .res 2
 audio_devices_table:     .res 4
 partitions_table:     .res 4
 modes_table:     .res 4
+.segment "EXTRA2"
 
 ; storage descriptors and scan list: drives 8, 9, 10, 11
 drive_descriptor_table:

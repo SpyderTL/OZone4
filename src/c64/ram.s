@@ -11,6 +11,8 @@
 .segment "CODE"
 
 start:
+        lda #$2f                ; CPU port bits 0-2 are outputs
+        sta $00
         lda #$35                ; BASIC and KERNAL read-only memories off, I/O on
         sta $01
         sei
@@ -21,11 +23,9 @@ start:
         ; own interrupt vectors in RAM
         lda #<null_interrupt_handler
         sta $fffe
-        lda #>null_interrupt_handler
-        sta $ffff
-        lda #<null_interrupt_handler
         sta $fffa
         lda #>null_interrupt_handler
+        sta $ffff
         sta $fffb
 
         ; no interrupt sources
@@ -48,6 +48,8 @@ start:
         sta $d019
 
         ; VIC-II: bank 0, screen $0400, characters from the lowercase ROM set at $1800
+        lda #$3f                ; CIA2 port A bits 0-5 are outputs
+        sta $dd02
         lda $dd00
         and #$fc
         ora #$03
@@ -67,6 +69,11 @@ clear_memory:
         inx
         cpx #$c0
         bne clear_memory
+        ldx #0
+clear_bss:
+        sta BSSBUF,x
+        inx
+        bne clear_bss
 
         jsr screen_initialize
         jsr keyboard_initialize

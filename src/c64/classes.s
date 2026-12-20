@@ -9,6 +9,7 @@
 .import filesystem_class, commodorefilesystem_class, folder_class, file_class
 .import graphicsdevice_class, vic2graphicsdevice_class, displaymode_class
 .import renderer_class, vic2renderer_class, consolerenderer_class
+.import image_class, imagerenderer_class
 .import networkdevice_class, network_class, networkconnection_class
 .import internetconnection_class, internetpacket_class, tcppacket_class
 .import udppacket_class, ipaddress_class
@@ -126,6 +127,8 @@ class_list:
         .word renderer_class
         .word vic2renderer_class
         .word consolerenderer_class
+        .word image_class
+        .word imagerenderer_class
         .word networkdevice_class
         .word network_class
         .word networkconnection_class

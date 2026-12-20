@@ -1121,5 +1121,7 @@ debug_position:  .byte 0
 debug_text: .byte "2.Add(3)", $0d, $22, "HELLO", $22, ".Reverse()", $0d, 0
 .endif
 
-shell_heap_cell_mark: .word 0
-shell_heap_data_mark: .word 0
+.segment "BSS"
+shell_heap_cell_mark: .res 2
+shell_heap_data_mark: .res 2
+.segment "CODE"

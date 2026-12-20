@@ -13,7 +13,9 @@
 .import class_list, error_class
 
 message_buffer = MSGBUF
-message_pointer:       .byte 0
+.segment "BSS"
+message_pointer:       .res 1
+.segment "CODE"
 
 ; ---------------------------------------------------------------
 ; Compare zpName/zpNameLen with zpB/zpD.  Carry clear on a match.

@@ -129,7 +129,10 @@ LINEMAX     = 127
 MSGBUF      = $7d00
 MSGSIZE     = 128
 DECBUF      = $7d80
-BITMAP      = $8000
+GRAPH_SCREEN = $c000
+BITMAP      = $e000
+GRAPH_BANK  = $00
+BSSBUF      = $c400
 .else
 HISTBUF     = $1000
 LINEBUF     = $0900
@@ -137,7 +140,10 @@ LINEMAX     = 127
 MSGBUF      = $0b00
 MSGSIZE     = 128
 DECBUF      = $0b80
-BITMAP      = $2000
+GRAPH_SCREEN = $8000
+BITMAP      = $a000
+GRAPH_BANK  = $01
+BSSBUF      = $e000
 .endif
 
 .macro PTR_INC ptr

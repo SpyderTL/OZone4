@@ -10,7 +10,9 @@
 
 .import string_class, integer16_class, class_class, error_class, class_list
 
+.segment "BSS"
 out_of_memory_object:    .res 16
+.segment "CODE"
 out_of_memory_text:   .byte "Out of memory", 0
 
 classes_initialize:
