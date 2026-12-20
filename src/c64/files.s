@@ -332,6 +332,7 @@ block_open_hash_ok:
         bcs block_read_failed
 block_command_sent:
         jsr block_unlisten_release
+        jsr block_check_status
         jmp block_read_start
 block_read_failed:
         jsr iec_release_bus
@@ -351,7 +352,9 @@ block_read_start:
         lda #1
         sta zpCount+1
         jsr allocate_bytes
-        bcs block_read_out_of_memory
+        bcc block_read_allocate_ok
+        jmp block_read_out_of_memory
+block_read_allocate_ok:
         lda zpC
         sta zpPtr
         lda zpC+1
@@ -382,11 +385,28 @@ block_receive_ok:
         lda #<bytearray_class
         ldx #>bytearray_class
         jsr object_new
-        bcs block_read_out_of_memory
+        bcc block_read_object_ok
+        jmp block_read_out_of_memory
+block_read_object_ok:
         jmp set_span
+; Read the first status byte and require "0" (the status must be "00").
+block_check_status:
+        lda #$48
+        jsr block_send_command
+        lda #$6f
+        jsr block_send_command
+        jsr file_prepare_to_read
+        jsr iec_receive_byte
+        cmp #'0'
+        bne block_read_failed
+        lda #$5f
+        jsr block_send_command
+        jmp iec_release_bus
 block_send_command:
         jsr iec_send_command_byte
-        bcs block_read_failed
+        bcc block_send_command_ok
+        jmp block_read_failed
+block_send_command_ok:
         rts
 block_listen_channel:
         sta block_temp

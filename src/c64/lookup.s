@@ -347,7 +347,6 @@ error_overflow:
         jsr message_add_name
         jmp message_finish
 
-error_text_out_of_memory:             .byte "Out of memory", 0
 error_text_argument_missing:     .byte "Argument expected", 0
 error_text_argument_type:        .byte "Wrong argument type", 0
 error_text_syntax:          .byte "Syntax error", 0
