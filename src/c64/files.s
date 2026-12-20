@@ -107,43 +107,8 @@ file_open_not_open:
         jsr iec_release_bus
 
         ; Read the status channel and require "00".
-        lda #$48
-        jsr iec_send_command_byte
+        jsr file_read_status
         bcs file_open_error
-        lda #$6f
-        jsr iec_send_command_byte
-        bcs file_open_error
-        jsr file_prepare_to_read
-        bcc :+
-        jmp file_open_error
-:
-        lda #0
-        sta file_eoi_flag
-        sta file_status_index
-file_open_status_loop:
-        jsr iec_receive_byte
-        bcs file_open_error
-        ldy file_status_index
-        cpy #2
-        bcs file_open_status_no_store
-        sta file_status_buffer,y
-file_open_status_no_store:
-        inc file_status_index
-        lda file_eoi_flag
-        beq file_open_status_loop
-        lda file_status_index
-        cmp #2
-        bcc file_open_error
-        lda file_status_buffer
-        cmp #'0'
-        bne file_open_error
-        lda file_status_buffer+1
-        cmp #'0'
-        bne file_open_error
-
-        lda #$5f
-        jsr iec_send_command_byte
-        jsr iec_release_bus
 
         lda #1
         sta file_open_flag
@@ -332,7 +297,8 @@ block_open_hash_ok:
         bcs block_read_failed
 block_command_sent:
         jsr block_unlisten_release
-        jsr block_check_status
+        jsr file_read_status
+        bcs block_status_failed
         jmp block_read_start
 block_read_failed:
         jsr iec_release_bus
@@ -389,19 +355,11 @@ block_receive_ok:
         jmp block_read_out_of_memory
 block_read_object_ok:
         jmp set_span
-; Read the first status byte and require "0" (the status must be "00").
-block_check_status:
-        lda #$48
-        jsr block_send_command
-        lda #$6f
-        jsr block_send_command
-        jsr file_prepare_to_read
-        jsr iec_receive_byte
-        cmp #'0'
-        bne block_read_failed
-        lda #$5f
-        jsr block_send_command
-        jmp iec_release_bus
+block_status_failed:
+        lda #$e2
+        jsr block_listen_channel
+        jsr block_unlisten_release
+        jmp block_read_failed
 block_send_command:
         jsr iec_send_command_byte
         bcc block_send_command_ok
@@ -499,6 +457,53 @@ file_send_stream_byte:
 file_send_stream_done:
         clc
 file_send_stream_failed:
+        rts
+
+; ---------------------------------------------------------------
+; Read the drive status channel through EOI and require the first two
+; characters to be "00".  Carry set on failure.  Releases the bus.
+file_read_status:
+        lda #$48
+        jsr iec_send_command_byte
+        bcs file_read_status_failed
+        lda #$6f
+        jsr iec_send_command_byte
+        bcs file_read_status_failed
+        jsr file_prepare_to_read
+        lda #0
+        sta file_eoi_flag
+        sta file_status_index
+file_read_status_loop:
+        jsr iec_receive_byte
+        bcs file_read_status_failed
+        ldy file_status_index
+        cpy #2
+        bcs file_read_status_no_store
+        sta file_status_buffer,y
+file_read_status_no_store:
+        inc file_status_index
+        lda file_eoi_flag
+        beq file_read_status_loop
+        lda #$5f
+        jsr iec_send_command_byte
+        jsr iec_release_bus
+        lda file_status_index
+        cmp #2
+        bcc file_read_status_bad
+        lda file_status_buffer
+        cmp #'0'
+        bne file_read_status_bad
+        lda file_status_buffer+1
+        cmp #'0'
+        bne file_read_status_bad
+        clc
+        rts
+file_read_status_bad:
+        sec
+        rts
+file_read_status_failed:
+        jsr iec_release_bus
+        sec
         rts
 
 ; ---------------------------------------------------------------
