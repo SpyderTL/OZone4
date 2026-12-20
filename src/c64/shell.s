@@ -1036,7 +1036,10 @@ history_show_fill:
 history_show_filled:
         lda #0
         sta LINEBUF,x
-        ; blank the prompt and the old line on the current row
+history_show_redraw:
+        lda zpSave1
+        jsr set_line_row
+        ; blank the old prompt line and any rows it wraps to
         lda zpLineRow
         sta zpY
         lda #0
@@ -1068,33 +1071,38 @@ history_show_print:
         inc zpSave2
         jmp history_show_print
 history_show_done:
+        lda zpLineLen
+        jmp set_line_row
+
+; A = line length.  Set zpLineRow to the row where the prompt starts.
+set_line_row:
+        ldx #0
+        cmp #39
+        bcc set_line_row_done
+        inx
+        cmp #79
+        bcc set_line_row_done
+        inx
+        cmp #119
+        bcc set_line_row_done
+        inx
+set_line_row_done:
+        txa
+        sta zpTmp
+        lda zpY
+        sec
+        sbc zpTmp
+        sta zpLineRow
         rts
 
 ; Blank the prompt line and show an empty prompt there.
 history_clear:
         lda zpLineLen
-        clc
-        adc #1
         sta zpSave1
-        lda zpLineRow
-        sta zpY
-        lda #0
-        sta zpX
-history_clear_blank:
-        lda #' '
-        jsr console_write
-        dec zpSave1
-        bne history_clear_blank
-        lda zpLineRow
-        sta zpY
-        lda #0
-        sta zpX
-        lda #'>'
-        jsr console_write
         lda #0
         sta zpLineLen
         sta LINEBUF
-        jmp shell_loop
+        jmp history_show_redraw
 
 ; Input character; with DEBUG_INPUT a fixed script is used for testing.
 keyboard_get:
