@@ -15,6 +15,7 @@
 .import string_argument, integer_argument, integer_result, print_bytes
 .import console_write
 .import class_object_of, start
+.import message_buffer
 .import handler_class_get_name, handler_class_to_string
 .import handler_console_print, handler_console_print_line
 .import handler_error_get_message, handler_error_to_string
@@ -70,45 +71,117 @@ text_method:     .byte "Method"
 
 ; ---------------------------------------------------------------
 ; Class.GetMethods: array of Method objects, one per instance method.
+; Methods of parent classes are included. A child class overrides a
+; parent method of the same name, so each name is listed once.
 handler_class_get_methods:
         jsr span_get_this       ; zpA = class structure
+        lda zpA
+        sta zpSave1             ; current class
+        lda zpA+1
+        sta zpSave1+1
+        lda #0
+        sta zpD                 ; unique method count
+get_methods_class:
         ldy #CLS_IMETH
-        lda (zpA),y
-        sta zpPtr               ; table start
+        lda (zpSave1),y
+        sta zpPtr
+        iny
+        lda (zpSave1),y
+        sta zpPtr+1
+        ora zpPtr
+        beq get_methods_parent
+get_methods_entry:
+        ldy #ME_NAME
+        lda (zpPtr),y
+        sta zpC
+        iny
+        lda (zpPtr),y
+        sta zpC+1
+        ora zpC
+        beq get_methods_parent
+        ldy #ME_LEN
+        lda (zpPtr),y
+        sta zpF
+        ; skip a name that a more-derived class already lists
+        lda zpD
+        beq get_methods_unique
+        sta zpA
+        lda #0
+        sta zpE
+get_methods_dup_loop:
+        ldy zpE
+        lda message_buffer,y
+        sta zpG
+        iny
+        lda message_buffer,y
+        sta zpG+1
+        ldy #ME_LEN
+        lda (zpG),y
+        cmp zpF
+        bne get_methods_dup_next
+        ldy #ME_NAME
+        lda (zpG),y
         sta zpB
         iny
-        lda (zpA),y
-        sta zpPtr+1
+        lda (zpG),y
         sta zpB+1
-        lda #0
-        sta zpD                ; method count
-        lda zpB
-        ora zpB+1
-        beq get_methods_counted
-get_methods_count:
-        ldy #ME_NAME
+        ldy #0
+get_methods_dup_cmp:
         lda (zpB),y
+        cmp (zpC),y
+        bne get_methods_dup_next
         iny
-        ora (zpB),y
-        beq get_methods_counted
+        cpy zpF
+        bne get_methods_dup_cmp
+        jmp get_methods_entry_next
+get_methods_dup_next:
+        lda zpE
+        clc
+        adc #2
+        sta zpE
+        dec zpA
+        bne get_methods_dup_loop
+get_methods_unique:
+        lda zpD
+        asl
+        tay
+        lda zpPtr
+        sta message_buffer,y
+        iny
+        lda zpPtr+1
+        sta message_buffer,y
         inc zpD
-        lda zpB
+get_methods_entry_next:
+        lda zpPtr
         clc
         adc #ME_SIZE
-        sta zpB
-        bcc get_methods_count
-        inc zpB+1
-        jmp get_methods_count
-get_methods_counted:
+        sta zpPtr
+        bcc get_methods_entry
+        inc zpPtr+1
+        bne get_methods_entry
+get_methods_parent:
+        ldy #CLS_PARENT
+        lda (zpSave1),y
+        sta zpC
+        iny
+        lda (zpSave1),y
+        sta zpC+1
+        ora zpC
+        beq get_methods_collected
+        lda zpC
+        sta zpSave1
+        lda zpC+1
+        sta zpSave1+1
+        jmp get_methods_class
+get_methods_collected:
         lda zpD
         asl
         sta zpCount
         lda #0
+        rol a
         sta zpCount+1
         jsr allocate_bytes
-        bcc :+
-        jmp error_out_of_memory
-:
+        bcs get_methods_fail
         lda zpC
         sta zpSave1
         lda zpC+1
@@ -116,29 +189,29 @@ get_methods_counted:
         lda #<objectarray_class
         ldx #>objectarray_class
         jsr object_new
-        bcc :+
-        jmp error_out_of_memory
-:
+        bcs get_methods_fail
         jsr set_span
         lda zpResult
         sta zpSave2
         lda zpResult+1
         sta zpSave2+1
-        lda zpPtr
-        sta zpB
-        lda zpPtr+1
-        sta zpB+1
         lda zpSave1
         sta zpG
         lda zpSave1+1
         sta zpG+1
+        lda #0
+        sta zpE
 get_methods_fill:
         lda zpD
         beq get_methods_done
-        lda zpB
+        ldy zpE
+        lda message_buffer,y
         sta zpC
-        lda zpB+1
+        iny
+        lda message_buffer,y
         sta zpC+1
+        iny
+        sty zpE
         lda #ME_SIZE
         sta zpCount
         lda #0
@@ -146,9 +219,7 @@ get_methods_fill:
         lda #<method_class
         ldx #>method_class
         jsr object_new
-        bcc :+
-        jmp error_out_of_memory
-:
+        bcs get_methods_fail
         jsr set_span
         ldy #0
         lda zpResult
@@ -163,13 +234,6 @@ get_methods_fill:
         bcc :+
         inc zpG+1
 :
-        lda zpB
-        clc
-        adc #ME_SIZE
-        sta zpB
-        bcc :+
-        inc zpB+1
-:
         dec zpD
         jmp get_methods_fill
 get_methods_done:
@@ -178,6 +242,8 @@ get_methods_done:
         lda zpSave2+1
         sta zpResult+1
         rts
+get_methods_fail:
+        jmp error_out_of_memory
 
 ; Method.ToString: the method name.
 handler_method_to_string:
@@ -199,6 +265,8 @@ handler_method_to_string:
         sta zpA+1
         jmp make_string
 
+
+.segment "BLOCK"
 
 ; ---------------------------------------------------------------
 ; A/X = class pointer.  Carry set when the class is Array or a child.

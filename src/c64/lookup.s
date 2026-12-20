@@ -12,7 +12,7 @@
 .import object_new, set_span, string_length, out_of_memory_object
 .import class_list, error_class
 
-message_buffer:     .res MSGSIZE
+message_buffer = MSGBUF
 message_pointer:       .byte 0
 
 ; ---------------------------------------------------------------
