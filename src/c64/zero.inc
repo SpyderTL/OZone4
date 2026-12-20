@@ -50,6 +50,14 @@ zpLineRow   = $3d          ; screen row where the current prompt line starts
 zpTabLen    = $3e          ; auto-complete: length of the typed prefix (0 = none)
 zpTabPos    = $3f          ; auto-complete: class index of the current match
 
+; method name auto-complete state (uses scratch space of zpArgv, which is
+; only needed while the evaluator runs)
+zpmLen      = $40          ; length of the method prefix (0 = none)
+zpmMode     = $41          ; 1 = static table, 2 = instance table, 3 = all instance tables
+zpmPos      = $42          ; class index of the current method table
+zpmOff      = $43          ; entry offset in that table
+zpmDot      = $44          ; position of the '.' in the line
+
 ; input events that are not ASCII characters
 KEY_NONE    = $ff
 KEY_UP      = $80          ; up arrow: recall an older command

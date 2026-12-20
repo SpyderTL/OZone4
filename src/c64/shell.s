@@ -5,6 +5,7 @@
 .export shell_run, shell_loop
 
 .import console_write, eval_line, obj_tostring, kb_poll, class_list
+.import string_class, integer16_class
 
 shell_run:
         jsr new_prompt
@@ -39,6 +40,7 @@ shell_loop:
         lda #0
         sta zpHistSel          ; editing leaves the history
         sta zpTabLen           ; and restarts auto-complete
+        sta zpmLen
         lda zpLineLen
         cmp #LINEMAX
         bcs shell_loop
@@ -56,6 +58,7 @@ shell_loop:
 do_up:
         lda #0
         sta zpTabLen
+        sta zpmLen
         lda zpHistSel
         cmp zpHistCount
         bcs shell_loop          ; no older line
@@ -66,6 +69,7 @@ do_up:
 do_down:
         lda #0
         sta zpTabLen
+        sta zpmLen
         lda zpHistSel
         bne :+
         jmp shell_loop          ; not browsing history
@@ -190,7 +194,7 @@ tmc_next:
 tmc_found:
         jmp tab_methods
 tmc_no:
-        jmp do_tab_text
+        jmp tab_meth_check
 
 ; Move to a new line, list the static methods of class zpB, then redraw
 ; the command line below the list.
@@ -264,6 +268,377 @@ tmth_print:
         jmp tmth_print
 tmth_done:
         jmp shell_loop
+
+; Partial method name after a '.': complete it from the method names of
+; the receiver and cycle through the matches.  Case is not significant.
+tab_meth_check:
+        lda zpmLen
+        beq :+
+        jmp tmc2_scan_start
+:
+        ; fresh: find the dot
+        ldx #0
+mf_dot:
+        cpx zpLineLen
+        bne :+
+        jmp mf_fallback
+:       lda LINEBUF,x
+        cmp #'.'
+        beq mf_have
+        inx
+        jmp mf_dot
+mf_have:
+        stx zpmDot
+        lda zpLineLen
+        sec
+        sbc zpmDot
+        sec
+        sbc #1
+        bne :+
+        jmp mf_fallback        ; nothing typed after the dot
+:       sta zpmLen
+        ; the prefix must be made of name characters
+        ldy zpmDot
+        ldx zpmLen
+mf_chk:
+        iny
+        lda LINEBUF,y
+        jsr mc_name_char
+        bcs :+
+        jmp mf_fallback
+:       dex
+        bne mf_chk
+        ; is the receiver a class name?
+        lda #<class_list
+        sta zpPtr
+        lda #>class_list
+        sta zpPtr+1
+        lda #0
+        sta zpSave2            ; class index
+mf_cls:
+        ldy #0
+        lda (zpPtr),y
+        sta zpB
+        iny
+        lda (zpPtr),y
+        sta zpB+1
+        ora zpB
+        beq mf_notclass
+        ldy #CLS_NAMELEN
+        lda (zpB),y
+        cmp zpmDot
+        beq mf_clscmp
+        jmp mf_clsnext
+mf_clscmp:
+        ldy #CLS_NAME
+        lda (zpB),y
+        sta zpA
+        iny
+        lda (zpB),y
+        sta zpA+1
+        ldx #0
+mf_cloop:
+        cpx zpmDot
+        beq mf_classfound
+        lda LINEBUF,x
+        jsr fold_char
+        sta zpD
+        ldy #0
+        lda (zpA),y
+        jsr fold_char
+        cmp zpD
+        bne mf_clsdiff
+        PTR_INC zpA
+        inx
+        jmp mf_cloop
+mf_clsdiff:
+        jmp mf_clsnext
+mf_clsnext:
+        PTR_INC zpPtr
+        PTR_INC zpPtr
+        inc zpSave2
+        jmp mf_cls
+mf_classfound:
+        lda #1
+        sta zpmMode
+        lda zpSave2
+        sta zpmPos
+        lda #0
+        sta zpmOff
+        jmp tmc2_scan_start
+mf_notclass:
+        ; string literal: "...."
+        lda LINEBUF
+        cmp #'"'
+        bne mf_num
+        ldy zpmDot
+        dey
+        lda LINEBUF,y
+        cmp #'"'
+        beq mf_string
+        jmp mf_num
+mf_string:
+        lda #<string_class
+        ldx #>string_class
+        jmp mf_idx
+mf_num:
+        lda LINEBUF
+        cmp #'-'
+        beq mf_integer
+        sec
+        sbc #'0'
+        bcc mf_unknown
+        cmp #10
+        bcs mf_unknown
+mf_integer:
+        lda #<integer16_class
+        ldx #>integer16_class
+        jmp mf_idx
+mf_unknown:
+        lda #3
+        sta zpmMode
+        lda #0
+        sta zpmPos
+        sta zpmOff
+        jmp tmc2_scan_start
+; Find the class at pointer A/X in class_list: index returned, mode 2 set.
+mf_idx:
+        sta zpA
+        stx zpA+1
+        lda #<class_list
+        sta zpPtr
+        lda #>class_list
+        sta zpPtr+1
+        ldx #0
+mf_idxloop:
+        ldy #0
+        lda (zpPtr),y
+        cmp zpA
+        bne mf_idxnext
+        iny
+        lda (zpPtr),y
+        cmp zpA+1
+        beq mf_idxfound
+mf_idxnext:
+        PTR_INC zpPtr
+        PTR_INC zpPtr
+        inx
+        jmp mf_idxloop
+mf_idxfound:
+        lda #2
+        sta zpmMode
+        stx zpmPos
+        lda #0
+        sta zpmOff
+        jmp tmc2_scan_start
+mf_fallback:
+        jmp do_tab_text
+
+; Scan method tables from state zpmPos/zpmOff for a name that starts with
+; the zpmLen prefix; on a match, put the full method name in the line.
+tmc2_scan_start:
+        jsr tab_count
+        sta zpCount            ; number of classes
+        lda #128
+        sta zpD                ; steps left
+tmc2_try:
+        lda zpD
+        bne :+
+        jmp tmc2_fail
+:       dec zpD
+        lda zpmPos
+        asl a
+        clc
+        adc #<class_list
+        sta zpPtr
+        lda #>class_list
+        adc #0
+        sta zpPtr+1
+        ldy #0
+        lda (zpPtr),y
+        sta zpB
+        iny
+        lda (zpPtr),y
+        sta zpB+1
+        lda zpmMode
+        cmp #1
+        bne :+
+        ldy #CLS_SMETH
+        jmp tmc2_gettab
+:       ldy #CLS_IMETH
+tmc2_gettab:
+        ; table pointer for the class
+        lda (zpB),y
+        sta zpPtr
+        iny
+        lda (zpB),y
+        sta zpPtr+1
+        lda zpPtr
+        ora zpPtr+1
+        bne :+
+        jmp tmc2_advance
+:       lda zpPtr
+        clc
+        adc zpmOff
+        sta zpPtr
+        lda zpPtr+1
+        adc #0
+        sta zpPtr+1
+        ldy #ME_NAME
+        lda (zpPtr),y
+        sta zpC
+        iny
+        lda (zpPtr),y
+        ora zpC
+        bne :+
+        jmp tmc2_endtable
+:       jsr meth_match
+        bcc :+
+        jmp tmc2_found
+:       lda zpmOff
+        clc
+        adc #ME_SIZE
+        sta zpmOff
+        jmp tmc2_try
+tmc2_endtable:
+        lda zpmMode
+        cmp #3
+        beq :+
+        lda zpmOff
+        bne :+
+        jmp tmc2_fail
+:       lda zpmMode
+        cmp #3
+        beq :+
+        lda #0
+        sta zpmOff             ; wrap within the one table
+        jmp tmc2_try
+:       ; end of a table in the all-classes scan: go to the next class
+        inc zpmPos
+        lda zpmPos
+        cmp zpCount
+        bcc :+
+        lda #0
+        sta zpmPos
+:       lda #0
+        sta zpmOff
+        jmp tmc2_try
+tmc2_advance:
+        lda zpmMode
+        cmp #3
+        beq :+
+        jmp tmc2_fail
+:       inc zpmPos
+        lda zpmPos
+        cmp zpCount
+        bcc :+
+        lda #0
+        sta zpmPos
+:       lda #0
+        sta zpmOff
+        jmp tmc2_try
+tmc2_found:
+        lda zpLineLen
+        sta zpSave1            ; old length, for the redraw
+        lda zpmOff
+        clc
+        adc #ME_SIZE
+        sta zpmOff             ; next Tab continues after this match
+        ldy #ME_NAME
+        lda (zpPtr),y
+        sta zpA
+        iny
+        lda (zpPtr),y
+        sta zpA+1
+        ldy #ME_LEN
+        lda (zpPtr),y
+        sta zpC                ; name length
+        lda zpmDot
+        clc
+        adc #1
+        adc zpC
+        sta zpLineLen
+        ldx zpmDot
+        inx
+        ldy #0
+tmc2_cp:
+        lda zpC
+        beq tmc2_cpdone
+        lda (zpA),y
+        sta LINEBUF,x
+        PTR_INC zpA
+        inx
+        dec zpC
+        jmp tmc2_cp
+tmc2_cpdone:
+        lda #0
+        sta LINEBUF,x
+        jsr draw_line
+        jmp shell_loop
+tmc2_fail:
+        jmp shell_loop
+
+; Carry set when A can be part of a name (letter or digit).
+mc_name_char:
+        cmp #'0'
+        bcc mnc_no
+        cmp #'9'+1
+        bcc mnc_yes
+        cmp #'A'
+        bcc mnc_no
+        cmp #'Z'+1
+        bcc mnc_yes
+        cmp #'a'
+        bcc mnc_no
+        cmp #'z'+1
+        bcc mnc_yes
+mnc_no:
+        clc
+        rts
+mnc_yes:
+        sec
+        rts
+
+; Carry set when the method at zpPtr starts with the zpmLen prefix at
+; LINEBUF + zpmDot + 1 (case is not significant).
+meth_match:
+        ldy #ME_LEN
+        lda (zpPtr),y
+        cmp zpmLen
+        bcs :+
+        clc
+        rts
+:       ldy #ME_NAME
+        lda (zpPtr),y
+        sta zpA
+        iny
+        lda (zpPtr),y
+        sta zpA+1
+        lda #<LINEBUF
+        clc
+        adc zpmDot
+        adc #1
+        sta zpE
+        lda #>LINEBUF
+        adc #0
+        sta zpE+1
+        ldy #0
+        ldx zpmLen
+mm_loop:
+        lda (zpE),y
+        jsr fold_char
+        sta zpB
+        lda (zpA),y
+        jsr fold_char
+        cmp zpB
+        bne :+
+        iny
+        dex
+        bne mm_loop
+        sec
+        rts
+:       clc
+        rts
 
 ; Non-empty line: complete the class name, cycling through the matches.
 do_tab_text:
@@ -477,6 +852,7 @@ do_delete:
         lda #0
         sta zpHistSel
         sta zpTabLen
+        sta zpmLen
         dec zpLineLen
         ldy zpLineLen
         lda #0
@@ -496,6 +872,7 @@ new_prompt:
         sta zpLineLen
         sta zpHistSel
         sta zpTabLen
+        sta zpmLen
         tay
         sta LINEBUF,y          ; empty line
         lda #'>'
