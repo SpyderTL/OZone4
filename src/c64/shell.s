@@ -834,16 +834,32 @@ do_enter:
         lda #$0d
         jsr console_write
         jsr history_add
+        lda zpHeapCell
+        sta shell_heap_cell_mark
+        lda zpHeapCell+1
+        sta shell_heap_cell_mark+1
+        lda zpHeapData
+        sta shell_heap_data_mark
+        lda zpHeapData+1
+        sta shell_heap_data_mark+1
         jsr evaluate_line
         lda zpResult
         sta zpThis
         lda zpResult+1
         sta zpThis+1
         jsr print_object
-        bcs :+
+        bcs do_enter_print_done
         lda #$0d
         jsr console_write
-:
+do_enter_print_done:
+        lda shell_heap_cell_mark
+        sta zpHeapCell
+        lda shell_heap_cell_mark+1
+        sta zpHeapCell+1
+        lda shell_heap_data_mark
+        sta zpHeapData
+        lda shell_heap_data_mark+1
+        sta zpHeapData+1
         jmp new_prompt
 
 do_delete:
@@ -1096,3 +1112,6 @@ keyboard_get_real:
 debug_position:  .byte 0
 debug_text: .byte "2.Add(3)", $0d, $22, "HELLO", $22, ".Reverse()", $0d, 0
 .endif
+
+shell_heap_cell_mark: .word 0
+shell_heap_data_mark: .word 0

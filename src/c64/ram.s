@@ -5,6 +5,7 @@
 .export start
 
 .import screen_initialize, keyboard_initialize, classes_initialize, shell_run, console_write
+.import devices_initialize
 .import evaluate_line, object_to_string
 
 .segment "CODE"
@@ -62,6 +63,7 @@ clear_memory:
         jsr screen_initialize
         jsr keyboard_initialize
         jsr classes_initialize
+        jsr devices_initialize
         cli
 .ifdef DEBUG_SELFTEST
         jsr self_test
