@@ -20,6 +20,7 @@
 .import handler_error_get_message, handler_error_to_string
 .import string_class, integer16_class, class_class, console_class, error_class, system_class
 .import text_to_string
+.import array_instance_methods
 
 .segment "EXTRA"
 
@@ -28,7 +29,7 @@ array_class:
         .word text_array
         .byte 5, 0
         .word 0
-        .word 0
+        .word array_instance_methods
         .word 0
         .word 0
         .word 0

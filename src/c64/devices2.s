@@ -49,7 +49,7 @@ D9H      = $7b
 D10      = $7c
 D10H     = $7d
 
-.export list_class, objectlist_class, boolean_class, bytearray_class
+.export list_class, objectlist_class, boolean_class, bytearray_class, array_instance_methods
 .export device_class, storagedevice_class, removablestorage_class, partition_class
 .export filesystem_class, commodorefilesystem_class, folder_class, file_class
 .export graphicsdevice_class, vic2graphicsdevice_class, displaymode_class
