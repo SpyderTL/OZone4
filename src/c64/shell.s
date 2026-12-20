@@ -11,17 +11,21 @@ shell_run:
 
 shell_loop:
         jsr kb_get
-        cmp #$ff
+        cmp #KEY_NONE
         beq shell_loop
         cmp #$0d
         beq do_enter
         cmp #$7f
         beq do_delete
+        cmp #KEY_UP
+        beq do_up
         cmp #$09
         beq shell_loop
         cmp #$20
         bcc shell_loop
         sta zpTmp
+        lda #0
+        sta zpHistSel          ; editing leaves the history
         lda zpLineLen
         cmp #LINEMAX
         bcs shell_loop
@@ -36,9 +40,18 @@ shell_loop:
         jsr console_write
         jmp shell_loop
 
+do_up:
+        lda zpHistSel
+        cmp zpHistCount
+        bcs shell_loop          ; no older line
+        inc zpHistSel
+        jsr hist_show
+        jmp shell_loop
+
 do_enter:
         lda #$0d
         jsr console_write
+        jsr hist_add
         jsr eval_line
         lda zpResult
         sta zpThis
@@ -53,12 +66,16 @@ do_enter:
 do_delete:
         lda zpLineLen
         beq shell_loop
+        lda #0
+        sta zpHistSel
         dec zpLineLen
         ldy zpLineLen
         lda #0
         sta LINEBUF,y          ; zero byte after the shorter line
         lda zpX
-        beq shell_loop
+        bne :+
+        jmp shell_loop
+:
         dec zpX
         lda #' '
         jsr console_write
@@ -68,6 +85,7 @@ do_delete:
 new_prompt:
         lda #0
         sta zpLineLen
+        sta zpHistSel
         tay
         sta LINEBUF,y          ; empty line
         lda #'>'
@@ -101,6 +119,149 @@ pl_loop:
         COUNT_DEC
         jmp pl_loop
 pl_done:
+        rts
+
+; ---------------------------------------------------------------
+; Command history.  Entries live at HISTBUF: length byte, then text.
+
+; A = slot (0..7).  Out: zpPtr = HISTBUF + slot*128.
+hist_slotptr:
+        lsr a                   ; carry = slot bit 0, A = slot / 2
+        sta zpPtr+1
+        lda #0
+        sta zpPtr
+        bcc hs_even
+        lda #$80
+        sta zpPtr
+hs_even:
+        lda zpPtr+1
+        clc
+        adc #>HISTBUF
+        sta zpPtr+1
+        rts
+
+; Add the current line to the history.  Skip empty lines and repeats.
+hist_add:
+        lda zpLineLen
+        bne :+
+        jmp ha_done
+:
+        lda zpHistCount
+        beq ha_store
+        sec
+        sbc #1
+        jsr hist_slotptr
+        ldy #0
+        lda (zpPtr),y
+        cmp zpLineLen
+        beq :+
+        jmp ha_full
+:
+        PTR_INC zpPtr
+        ldy #0
+ha_cmp:
+        cpy zpLineLen
+        bne :+
+        jmp ha_done             ; same as the newest entry
+:
+        lda LINEBUF,y
+        cmp (zpPtr),y
+        beq :+
+        jmp ha_full
+:
+        iny
+        bne ha_cmp
+ha_full:
+        lda zpHistCount
+        cmp #HISTSLOTS
+        bcc ha_store
+        ; full: move slots 1..7 down by one slot (7 * 128 = 896 bytes)
+        lda #<HISTBUF
+        sta zpPtr
+        lda #>HISTBUF
+        sta zpPtr+1
+        lda #<(HISTBUF+128)
+        sta zpC
+        lda #>(HISTBUF+128)
+        sta zpC+1
+        lda #$80                ; 896 = $0380
+        sta zpCount
+        lda #$03
+        sta zpCount+1
+ha_shift:
+        ldy #0
+        lda (zpC),y
+        sta (zpPtr),y
+        PTR_INC zpPtr
+        PTR_INC zpC
+        COUNT_DEC
+        lda zpCount
+        ora zpCount+1
+        bne ha_shift
+        lda #HISTSLOTS-1
+        sta zpHistCount
+ha_store:
+        lda zpHistCount
+        jsr hist_slotptr
+        ldy #0
+        lda zpLineLen
+        sta (zpPtr),y
+        PTR_INC zpPtr
+        ldx #0
+ha_st:
+        cpx zpLineLen
+        beq ha_st_done
+        lda LINEBUF,x
+        sta (zpPtr),y
+        PTR_INC zpPtr
+        inx
+        jmp ha_st
+ha_st_done:
+        inc zpHistCount
+ha_done:
+        lda #0
+        sta zpHistSel
+        rts
+
+; Show the history entry selected by zpHistSel on a new prompt line.
+hist_show:
+        lda zpHistCount
+        sec
+        sbc zpHistSel
+        jsr hist_slotptr
+        ldy #0
+        lda (zpPtr),y
+        sta zpLineLen
+        PTR_INC zpPtr
+        ldx #0
+hs_fill:
+        cpx zpLineLen
+        beq hs_filled
+        lda (zpPtr),y
+        sta LINEBUF,x
+        PTR_INC zpPtr
+        inx
+        jmp hs_fill
+hs_filled:
+        lda #0
+        sta LINEBUF,x
+        lda #$0d
+        jsr console_write
+        lda #'>'
+        jsr console_write
+        lda #' '
+        jsr console_write
+        lda #0
+        sta zpSave2
+hs_print:
+        ldx zpSave2
+        cpx zpLineLen
+        beq hs_done
+        lda LINEBUF,x
+        jsr console_write
+        inc zpSave2
+        jmp hs_print
+hs_done:
         rts
 
 ; Input character; with DEBUG_INPUT a fixed script is used for testing.

@@ -11,8 +11,6 @@ CIA1_DDRA   = $dc02
 CIA1_DDRB   = $dc03
 CIA1_ICR    = $dc0d
 
-KEY_NONE    = $ff
-
 ; ---------------------------------------------------------------
 keyboard_init:
         lda #$ff
@@ -27,7 +25,7 @@ keyboard_init:
         rts
 
 ; ---------------------------------------------------------------
-; One event per key press.  Returns A = character, or $ff for none.
+; One event per key press.  Returns A = character, KEY_UP or KEY_NONE.
 kb_poll:
         jsr kb_scan
         cmp #KEY_NONE
@@ -35,6 +33,8 @@ kb_poll:
         cmp zpHeld
         beq kb_none
         sta zpHeld
+        cmp #KEY_UP
+        beq kb_have             ; special key: return the event code
         sta zpKey
         jsr kb_read_shift
         ldx zpKey
@@ -99,6 +99,10 @@ ks_low:
         clc
         adc zpTmp
         sta zpTmp               ; key index
+        cmp #7                  ; cursor down/up key
+        beq ks_up
+        cmp #54                 ; up arrow key
+        beq ks_up
         tay
         lda keymap,y
         ora keymap_shift,y
@@ -112,6 +116,11 @@ ks_skip:
         tay
         pla                     ; port B bits
         jmp ks_after
+ks_up:
+        pla                     ; drop bit number
+        pla                     ; drop port B bits
+        lda #KEY_UP
+        rts
 
 ; ---------------------------------------------------------------
 ; Set zpShift to 1 when a shift key is down.

@@ -44,6 +44,16 @@ zpScan      = $32
 zpKey       = $33
 zpMode      = $34
 zpLineLen   = $35
+zpHistSel   = $3b          ; 0 = not browsing, 1.. = steps back from newest
+zpHistCount = $3c
+
+; input events that are not ASCII characters
+KEY_NONE    = $ff
+KEY_UP      = $80          ; up arrow: recall an older command
+
+; command history: 8 entries of 128 bytes (length byte, then text)
+HISTBUF     = $1000
+HISTSLOTS   = 8
 
 ; screen code keeps its own pointers
 zpScreen    = $36
