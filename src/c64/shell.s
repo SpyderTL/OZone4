@@ -106,8 +106,6 @@ new_prompt:
         sta LINEBUF,y          ; empty line
         lda #'>'
         jsr console_write
-        lda #' '
-        jsr console_write
         lda zpY
         sta zpLineRow          ; row of the current prompt line
         jmp shell_loop
@@ -272,7 +270,7 @@ hs_filled:
         sta zpX
         lda zpSave1
         clc
-        adc #2
+        adc #1
         sta zpSave1
 hs_erase:
         lda #' '
@@ -285,8 +283,6 @@ hs_erase:
         lda #0
         sta zpX
         lda #'>'
-        jsr console_write
-        lda #' '
         jsr console_write
         lda #0
         sta zpSave2
@@ -305,7 +301,7 @@ hs_done:
 hist_clear:
         lda zpLineLen
         clc
-        adc #2
+        adc #1
         sta zpSave1
         lda zpLineRow
         sta zpY
@@ -321,8 +317,6 @@ hc_blank:
         lda #0
         sta zpX
         lda #'>'
-        jsr console_write
-        lda #' '
         jsr console_write
         lda #0
         sta zpLineLen
