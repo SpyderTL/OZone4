@@ -202,6 +202,9 @@ system_sm:
         .word txt_reset
         .byte 5
         .word h_sys_reset
+        .word txt_getplatform
+        .byte 11
+        .word h_sys_getplatform
         .word 0
 
 txt_string:     .byte "String"
@@ -231,6 +234,7 @@ txt_getmessage: .byte "GetMessage"
 txt_system:     .byte "System"
 txt_shutdown:   .byte "Shutdown"
 txt_reset:      .byte "Reset"
+txt_getplatform: .byte "GetPlatform"
 
 ; ---------------------------------------------------------------
 ; System.Shutdown: the C64 cannot switch itself off.
@@ -243,7 +247,20 @@ h_sys_shutdown:
 h_sys_reset:
         jmp start
 
+; System.GetPlatform: return the platform name as a String.
+h_sys_getplatform:
+        lda #<ts_platform
+        sta zpA
+        lda #>ts_platform
+        sta zpA+1
+        lda #12
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        jmp make_string
+
 ts_shutdown:    .byte "System.Shutdown is not supported on this platform", 0
+ts_platform:    .byte "Commodore 64"
 
 ; ---------------------------------------------------------------
 ; arg 0 must be a String.  Out: zpA = bytes, zpCount = length.
