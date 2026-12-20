@@ -860,12 +860,23 @@ do_delete:
         lda #0
         sta LINEBUF,y          ; zero byte after the shorter line
         lda zpX
-        bne :+
-        jmp shell_loop
-:
+        bne do_delete_have_x
+        lda #39
+        sta zpX
+        dec zpY
+        jmp do_delete_write
+do_delete_have_x:
         dec zpX
+do_delete_write:
         lda #' '
         jsr console_write
+        lda zpX
+        bne do_delete_rewind
+        lda #39
+        sta zpX
+        dec zpY
+        jmp shell_loop
+do_delete_rewind:
         dec zpX
         jmp shell_loop
 

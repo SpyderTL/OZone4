@@ -92,10 +92,15 @@ console_carriage_return_done:
 ; ---------------------------------------------------------------
 ; Put one ASCII character at the cursor.  A = ASCII.
 put_character:
-        sec
-        sbc #$20
-        tax
-        lda screen_code,x
+        cmp #$60
+        bcc put_character_small
+        sbc #$60
+        bcs put_character_store
+put_character_small:
+        cmp #$40
+        bne put_character_store
+        lda #0
+put_character_store:
         sta zpxChar
         ldx zpY
         lda row_low,x
@@ -125,24 +130,6 @@ put_character:
         lda #1
         sta (zpScreen),y
         rts
-
-; ---------------------------------------------------------------
-; ASCII ($20-$7f) to VIC-II screen code for the lowercase character set
-; at $1800: $01-$1a are a-z and $41-$5a are A-Z.
-screen_code:
-        .repeat 32, i
-        .byte $20+i             ; space, digits, punctuation
-        .endrepeat
-        .byte $00               ; @
-        .repeat 26, i
-        .byte $41+i             ; A-Z
-        .endrepeat
-        .byte $5b, $5c, $5d, $5e, $5f   ; [ £ ] up left
-        .byte $00               ; ` (no glyph)
-        .repeat 26, i
-        .byte $01+i             ; a-z
-        .endrepeat
-        .byte $1b, $1c, $1d, $1e, $1f   ; { | } ~ rubout
 
 ; ---------------------------------------------------------------
 ; Move all lines up one row and clear the last row.
