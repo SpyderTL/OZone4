@@ -315,7 +315,7 @@ Static methods are marked with `*`.
 | File   | `Open(path)` | `Read`, `Write(text)`, `Close`, `Lines`, `GetReader()`, `GetWriter()` |
 | Console| `Print(s)`, `PrintLine(s)`, `ReadLine()`, `GetRenderer()` | (none) |
 | Clock  | `Ticks()` | (none) |
-| System | `Version()`, `Platform()`, `GetDevices()`, `GetConsoleDevices()`, `GetKeyboardDevices()`, `GetClockDevices()`, `GetStorageDevices()`, `GetGraphicsDevices()`, `GetAudioDevices()`, `GetNetworkDevices()`, `GetMemory()`, `GetSessions()`, `Shutdown()`, `Reset()` | (none) |
+| System | `Version()`, `GetPlatform()`, `GetDevices()`, `GetConsoleDevices()`, `GetKeyboardDevices()`, `GetClockDevices()`, `GetStorageDevices()`, `GetGraphicsDevices()`, `GetAudioDevices()`, `GetNetworkDevices()`, `GetMemory()`, `GetSessions()`, `Shutdown()`, `Reset()` | (none) |
 | Error  | (none) | `GetMessage()`, `ToString` |
 | Session | `GetCurrent()`, `Clean()`, `Reset()` | `GetConsole()`, `GetUser()`, `GetUsedObjects()`, `GetUnusedObjects()` |
 | User   | (none) | `GetName()`, `ToString` |
