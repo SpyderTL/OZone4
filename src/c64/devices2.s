@@ -73,7 +73,7 @@ D10H     = $7d
 .import message_clear, message_add_zero_terminated, message_add_memory, message_add_character, message_finish, message_buffer, message_pointer
 .import array_class, objectarray_class, method_class, handler_class_get_methods
 .import this_is_array, print_object
-.import handler_get_class
+.import handler_get_class, handler_string_length
 .import handler_file_open, handler_file_read, handler_file_close, handler_file_to_string
 .import handler_storage_read_block
 
@@ -286,11 +286,9 @@ array_instance_methods:
         .word text_get_class
         .byte 8
         .word handler_get_class
-        .word 0
-list_instance_methods:
-        .word text_get_class
-        .byte 8
-        .word handler_get_class
+        .word text_get_size
+        .byte 7
+        .word handler_list_get_size
         .word 0
 instance_methods_empty:
         .word 0
@@ -299,7 +297,7 @@ list_class:
         .word text_list
         .byte 4, 0
         .word array_class
-        .word list_instance_methods
+        .word array_instance_methods
         .word 0
         .word 0, 0, 0
 objectlist_class:
@@ -316,18 +314,20 @@ boolean_class:
         .word boolean_instance_methods
         .word boolean_static_methods
         .word 0, 0, 0
+bytearray_instance_methods:
+        .word text_get_size
+        .byte 7
+        .word handler_string_length
+        .word 0
 bytearray_class:
         .word text_byte_array
         .byte 9, 0
         .word array_class
-        .word instance_methods_empty
+        .word bytearray_instance_methods
         .word 0
         .word 0, 0, 0
 
 object_list_instance_methods:
-        .word text_get_size
-        .byte 7
-        .word handler_list_get_size
         .word text_get
         .byte 3
         .word handler_list_get
@@ -426,7 +426,7 @@ handler_list_get_size:
         ror zpCount
         lda zpCount
         sta zpE
-        lda #0
+        lda zpCount+1
         sta zpE+1
         jmp integer_result
 

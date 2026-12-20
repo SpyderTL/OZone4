@@ -39,7 +39,7 @@ objectarray_class:
         .word text_object_array
         .byte 11, 0
         .word array_class
-        .word 0
+        .word array_instance_methods
         .word 0
         .word 0
         .word 0
