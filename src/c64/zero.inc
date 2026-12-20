@@ -51,6 +51,7 @@ zpLineRow   = $3d          ; screen row where the current prompt line starts
 ; input events that are not ASCII characters
 KEY_NONE    = $ff
 KEY_UP      = $80          ; up arrow: recall an older command
+KEY_UP_FWD  = $81          ; shift + up arrow: move forward again
 
 ; command history: 8 entries of 128 bytes (length byte, then text)
 HISTBUF     = $1000

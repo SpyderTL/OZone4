@@ -34,7 +34,14 @@ kb_poll:
         beq kb_none
         sta zpHeld
         cmp #KEY_UP
-        beq kb_have             ; special key: return the event code
+        bne kb_normal
+        jsr kb_lshift_down      ; shift + up arrow moves forward
+        bcc :+
+        lda #KEY_UP_FWD
+        rts
+:       lda #KEY_UP
+        rts
+kb_normal:
         sta zpKey
         jsr kb_read_shift
         ldx zpKey
@@ -123,6 +130,19 @@ ks_up:
         rts
 
 ; ---------------------------------------------------------------
+; Carry set when the left shift key is down.
+kb_lshift_down:
+        lda #$fd                ; column 1
+        sta CIA1_PA
+        lda CIA1_PB
+        and #$80                ; row 7: left shift
+        beq kld_yes
+        clc
+        rts
+kld_yes:
+        sec
+        rts
+
 ; Set zpShift to 1 when a shift key is down.
 kb_read_shift:
         lda #$fd                ; column 1

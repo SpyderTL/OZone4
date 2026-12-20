@@ -19,6 +19,8 @@ shell_loop:
         beq do_delete
         cmp #KEY_UP
         beq do_up
+        cmp #KEY_UP_FWD
+        beq do_down
         cmp #$09
         beq shell_loop
         cmp #$20
@@ -48,6 +50,18 @@ do_up:
         jsr hist_show
         jmp shell_loop
 
+do_down:
+        lda zpHistSel
+        bne :+
+        jmp shell_loop          ; not browsing history
+:
+        dec zpHistSel
+        bne :+
+        jmp hist_clear          ; back at the end: clear the line
+:
+        jsr hist_show
+        jmp shell_loop
+
 do_enter:
         lda #$0d
         jsr console_write
@@ -65,7 +79,9 @@ do_enter:
 
 do_delete:
         lda zpLineLen
-        beq shell_loop
+        bne :+
+        jmp shell_loop
+:
         lda #0
         sta zpHistSel
         dec zpLineLen
@@ -284,6 +300,34 @@ hs_print:
         jmp hs_print
 hs_done:
         rts
+
+; Blank the prompt line and show an empty prompt there.
+hist_clear:
+        lda zpLineLen
+        clc
+        adc #2
+        sta zpSave1
+        lda zpLineRow
+        sta zpY
+        lda #0
+        sta zpX
+hc_blank:
+        lda #' '
+        jsr console_write
+        dec zpSave1
+        bne hc_blank
+        lda zpLineRow
+        sta zpY
+        lda #0
+        sta zpX
+        lda #'>'
+        jsr console_write
+        lda #' '
+        jsr console_write
+        lda #0
+        sta zpLineLen
+        sta LINEBUF
+        jmp shell_loop
 
 ; Input character; with DEBUG_INPUT a fixed script is used for testing.
 kb_get:
