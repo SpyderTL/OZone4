@@ -81,7 +81,7 @@ do_down:
 do_tab:
         lda zpLineLen
         beq do_tab_empty
-        jmp do_tab_text
+        jmp tab_method_check
 do_tab_empty:
         lda #$0d
         jsr console_write
@@ -130,6 +130,140 @@ te_done:
         lda #$0d
         jsr console_write
         jmp new_prompt
+
+; Line that ends in a class name and ".": list its static methods and redraw.
+tab_method_check:
+        lda zpLineLen
+        cmp #2
+        bcc tmc_no
+        ldy zpLineLen
+        dey
+        lda LINEBUF,y
+        cmp #'.'
+        bne tmc_no
+        lda zpLineLen
+        sec
+        sbc #1
+        sta zpSave1            ; length of the class name before the dot
+        lda #<class_list
+        sta zpPtr
+        lda #>class_list
+        sta zpPtr+1
+tmc_cls:
+        ldy #0
+        lda (zpPtr),y
+        sta zpB
+        iny
+        lda (zpPtr),y
+        sta zpB+1
+        ora zpB
+        beq tmc_no
+        ldy #CLS_NAMELEN
+        lda (zpB),y
+        cmp zpSave1
+        bne tmc_next
+        ldy #CLS_NAME
+        lda (zpB),y
+        sta zpC
+        iny
+        lda (zpB),y
+        sta zpC+1
+        ldx #0
+tmc_cmp:
+        cpx zpSave1
+        beq tmc_found
+        lda LINEBUF,x
+        jsr fold_char
+        sta zpA
+        ldy #0
+        lda (zpC),y
+        jsr fold_char
+        cmp zpA
+        bne tmc_next
+        PTR_INC zpC
+        inx
+        jmp tmc_cmp
+tmc_next:
+        PTR_INC zpPtr
+        PTR_INC zpPtr
+        jmp tmc_cls
+tmc_found:
+        jmp tab_methods
+tmc_no:
+        jmp do_tab_text
+
+; Move to a new line, list the static methods of class zpB, then redraw
+; the command line below the list.
+tab_methods:
+        lda #$0d
+        jsr console_write
+        ldy #CLS_SMETH
+        lda (zpB),y
+        sta zpPtr
+        iny
+        lda (zpB),y
+        sta zpPtr+1
+        ora zpPtr
+        beq tmth_redraw
+        lda #0
+        sta zpSave1            ; 0 = first method on the line
+tmth_loop:
+        ldy #ME_NAME
+        lda (zpPtr),y
+        sta zpC
+        iny
+        lda (zpPtr),y
+        ora zpC
+        beq tmth_redraw
+        lda zpSave1
+        beq tmth_noname
+        lda #' '
+        jsr console_write
+tmth_noname:
+        lda #1
+        sta zpSave1
+        ldy #ME_NAME
+        lda (zpPtr),y
+        sta zpA
+        iny
+        lda (zpPtr),y
+        sta zpA+1
+        ldy #ME_LEN
+        lda (zpPtr),y
+        sta zpSave2
+tmth_name:
+        ldy #0
+        lda (zpA),y
+        jsr console_write
+        PTR_INC zpA
+        dec zpSave2
+        bne tmth_name
+        lda zpPtr
+        clc
+        adc #ME_SIZE
+        sta zpPtr
+        bcc tmth_loop
+        inc zpPtr+1
+        jmp tmth_loop
+tmth_redraw:
+        lda #$0d
+        jsr console_write
+        lda zpY
+        sta zpLineRow
+        lda #'>'
+        jsr console_write
+        lda #0
+        sta zpSave2
+tmth_print:
+        ldx zpSave2
+        cpx zpLineLen
+        beq tmth_done
+        lda LINEBUF,x
+        jsr console_write
+        inc zpSave2
+        jmp tmth_print
+tmth_done:
+        jmp shell_loop
 
 ; Non-empty line: complete the class name, cycling through the matches.
 do_tab_text:
