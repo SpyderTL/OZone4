@@ -2,7 +2,7 @@
 
 .include "zero.inc"
 
-.export string_class, integer16_class, class_class, console_class, error_class
+.export string_class, integer16_class, class_class, console_class, error_class, system_class
 .export class_list, str_arg, int_arg, int_this_value, int_result, print_bytes
 .export h_string_upper, h_string_lower, h_string_reverse, h_string_length
 .export h_string_get, h_string_tostring
@@ -10,7 +10,8 @@
 .import make_string, make_int16, int16_to_string, str_to_int16, mem_copy
 .import span_get_this, span_get_res, set_span, alloc_bytes, obj_new
 .import error_arg_missing, error_arg_type, error_index_range, error_overflow
-.import error_div_zero, error_oom, msg_clear, msg_add_z, msg_add_mem, msg_finish
+.import error_div_zero, error_oom, msg_clear, msg_add_z, msg_add_mem, msg_finish, error_msg
+.import start
 .import arg0, obj_tostring
 .import console_write
 
@@ -73,12 +74,23 @@ error_class:
         .word 0
         .word 0
 
+system_class:
+        .word txt_system
+        .byte 6, 0
+        .word 0
+        .word 0
+        .word system_sm
+        .word 0
+        .word 0
+        .word 0
+
 class_list:
         .word string_class
         .word integer16_class
         .word class_class
         .word console_class
         .word error_class
+        .word system_class
         .word 0
 
 ; ---------------------------------------------------------------
@@ -183,6 +195,15 @@ error_im:
         .word h_getclass
         .word 0
 
+system_sm:
+        .word txt_shutdown
+        .byte 8
+        .word h_sys_shutdown
+        .word txt_reset
+        .byte 5
+        .word h_sys_reset
+        .word 0
+
 txt_string:     .byte "String"
 txt_integer16:  .byte "Integer16"
 txt_class:      .byte "Class"
@@ -207,6 +228,22 @@ txt_getname:    .byte "GetName"
 txt_print:      .byte "Print"
 txt_printline:  .byte "PrintLine"
 txt_getmessage: .byte "GetMessage"
+txt_system:     .byte "System"
+txt_shutdown:   .byte "Shutdown"
+txt_reset:      .byte "Reset"
+
+; ---------------------------------------------------------------
+; System.Shutdown: the C64 cannot switch itself off.
+h_sys_shutdown:
+        lda #<ts_shutdown
+        ldx #>ts_shutdown
+        jmp error_msg
+
+; System.Reset: restart the operating system from its entry point.
+h_sys_reset:
+        jmp start
+
+ts_shutdown:    .byte "System.Shutdown is not supported on this platform", 0
 
 ; ---------------------------------------------------------------
 ; arg 0 must be a String.  Out: zpA = bytes, zpCount = length.

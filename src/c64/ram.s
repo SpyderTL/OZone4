@@ -2,6 +2,8 @@
 
 .include "zero.inc"
 
+.export start
+
 .import screen_init, keyboard_init, classes_init, shell_run, console_write
 .import eval_line, obj_tostring
 
