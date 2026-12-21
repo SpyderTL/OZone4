@@ -79,7 +79,7 @@ V7       = $ae
 .export audio_device_class, sidaudiodevice_class, processor_class
 .export handler_system_get_devices, handler_system_get_console_devices, handler_system_get_keyboard_devices, handler_system_get_clock_devices
 .export handler_system_get_storage_devices, handler_system_get_graphics_devices, handler_system_get_audio_devices, handler_system_get_network_devices
-.export handler_system_get_processors
+.export handler_system_get_processors, handler_system_get_available_memory
 .export devices_initialize, make_object_list, disable_graphics
 .export iec_send_command_byte, iec_release_bus, iec_delay_short, iec_wait_ack, iec_wait_clock_low, return_this
 .export string_argument, integer_argument, integer_this_value, integer_result, print_bytes
@@ -1558,6 +1558,9 @@ macaddress_class:
         .word 0, 0, 0
 
 network_device_instance_methods:
+        .word text_enable
+        .byte 6
+        .word handler_networkdevice_enable
         .word text_get_hardware_address
         .byte 18
         .word handler_networkdevice_get_hardware_address
@@ -1624,6 +1627,9 @@ internet_connection_instance_methods:
         .word text_get_gateway6
         .byte 18
         .word handler_not_supported
+        .word text_get_dns_address
+        .byte 13
+        .word handler_internetconnection_get_dns_address
         .word text_send
         .byte 4
         .word handler_not_supported
@@ -1632,7 +1638,7 @@ internet_connection_instance_methods:
         .word handler_not_supported
         .word text_get_address
         .byte 10
-        .word handler_not_supported
+        .word handler_internetconnection_get_address
         .word text_to_string
         .byte 8
         .word handler_internetconnection_to_string
@@ -1743,6 +1749,7 @@ text_get_ip6: .byte "GetIPAddress6"
 text_get_gateway4: .byte "GetGatewayAddress4"
 text_get_gateway6: .byte "GetGatewayAddress6"
 text_get_address: .byte "GetAddress"
+text_get_dns_address: .byte "GetDnsAddress"
 text_get_source: .byte "GetSourceAddress"
 text_get_destination: .byte "GetDestinationAddress"
 text_get_data: .byte "GetData"
@@ -1763,6 +1770,8 @@ string_bad_password: .byte "Invalid password", 0
 string_connection_closed: .byte "Connection is closed", 0
 string_send_failed: .byte "Network send failed", 0
 string_no_internet: .byte "No internet connection", 0
+string_no_dns: .byte "No DNS server", 0
+string_host_not_found: .byte "Host not found", 0
 hex_digits: .byte "0123456789ABCDEF"
 default_mac: .byte $28, $cd, $4c, $ff, $fb, $ff
 name_kind_network: .byte "network"
@@ -2705,6 +2714,15 @@ networkdevice_connect_bad_network:
         ldx #>string_unknown_network
         jmp error_message
 networkdevice_connect_password_ok:
+        jmp networkdevice_make_connection
+networkdevice_connect_ret:
+        rts
+networkdevice_connect_oom:
+        jmp error_out_of_memory
+
+; Connect to the default wired network and return a NetworkConnection.
+handler_networkdevice_enable:
+networkdevice_make_connection:
         lda #1
         sta zpCount
         lda #0
@@ -2725,10 +2743,6 @@ networkdevice_connect_password_ok:
         lda #<networkconnection_class
         ldx #>networkconnection_class
         jmp new_object_span
-networkdevice_connect_ret:
-        rts
-networkdevice_connect_oom:
-        jmp error_out_of_memory
 
 handler_networkdevice_enable_promisc:
         lda rrnet_promisc
@@ -2872,7 +2886,20 @@ handler_internetconnection_get_ip4:
 handler_internetconnection_get_gateway4:
         lda #<rrnet_gateway
         ldx #>rrnet_gateway
-; A/X points to 4 address bytes. Out: zpResult IPAddress.
+        jmp make_ipaddress_from_ptr
+; InternetConnection.GetDnsAddress(): DNS server address from DHCP.
+handler_internetconnection_get_dns_address:
+        lda rrnet_dns
+        ora rrnet_dns+1
+        ora rrnet_dns+2
+        ora rrnet_dns+3
+        bne internetconnection_dns_ok
+        lda #<string_no_dns
+        ldx #>string_no_dns
+        jmp error_message
+internetconnection_dns_ok:
+        lda #<rrnet_dns
+        ldx #>rrnet_dns
 make_ipaddress_from_ptr:
         sta zpA
         stx zpA+1
@@ -2931,6 +2958,133 @@ handler_internetconnection_to_string:
         lda #0
         sta zpCount+1
         jmp make_string
+
+; InternetConnection.GetAddress(name): resolve a host name with the DHCP DNS server.
+handler_internetconnection_get_address:
+        jsr string_argument
+        bcc ga_arg_ok
+        rts
+ga_arg_ok:
+        lda zpA
+        sta rrnet_dns_name_ptr
+        lda zpA+1
+        sta rrnet_dns_name_ptr+1
+        lda zpCount
+        sta rrnet_dns_name_len
+        lda zpCount+1
+        sta rrnet_dns_name_len+1
+        lda zpCount+1
+        bne ga_name_bad
+        lda zpCount
+        beq ga_name_bad
+        cmp #254
+        bcc ga_name_ok
+ga_name_bad:
+        jmp ga_not_found
+ga_name_ok:
+        lda rrnet_dns
+        ora rrnet_dns+1
+        ora rrnet_dns+2
+        ora rrnet_dns+3
+        bne ga_have_dns
+        lda #<string_no_dns
+        ldx #>string_no_dns
+        jmp error_message
+ga_have_dns:
+        lda #<DNS_FRAME_MAX
+        sta zpCount
+        lda #>DNS_FRAME_MAX
+        sta zpCount+1
+        jsr allocate_bytes
+        bcc :+
+        jmp ga_oom
+:
+        lda zpC
+        sta rrnet_dns_buf
+        lda zpC+1
+        sta rrnet_dns_buf+1
+        ldy #0
+ga_nh_same:
+        lda rrnet_dns,y
+        eor rrnet_ip,y
+        and rrnet_mask,y
+        bne ga_nh_gateway
+        iny
+        cpy #4
+        bne ga_nh_same
+        ldy #0
+ga_nh_dns_copy:
+        lda rrnet_dns,y
+        sta rrnet_dns_next_hop,y
+        iny
+        cpy #4
+        bne ga_nh_dns_copy
+        jmp ga_nh_done
+ga_nh_gateway:
+        lda rrnet_gateway
+        ora rrnet_gateway+1
+        ora rrnet_gateway+2
+        ora rrnet_gateway+3
+        beq ga_nh_dns_copy
+        ldy #0
+ga_nh_gw_copy:
+        lda rrnet_gateway,y
+        sta rrnet_dns_next_hop,y
+        iny
+        cpy #4
+        bne ga_nh_gw_copy
+ga_nh_done:
+        lda rrnet_arp_valid
+        beq ga_need_arp
+        ldy #0
+ga_arp_cache:
+        lda rrnet_arp_ip,y
+        cmp rrnet_dns_next_hop,y
+        bne ga_need_arp
+        iny
+        cpy #4
+        bne ga_arp_cache
+        jmp ga_have_mac
+ga_need_arp:
+        jsr dns_arp_resolve
+        bcc ga_have_mac
+        jmp ga_not_found
+ga_have_mac:
+        jsr dns_send_query
+        bcc ga_query_sent
+        jmp ga_not_found
+ga_query_sent:
+        lda #0
+        sta rrnet_dns_timer
+        lda #$40
+        sta rrnet_dns_timer+1
+ga_wait_loop:
+        jsr rrnet_receive
+        bcs ga_wait_tick
+        jsr dns_parse_reply
+        cmp #1
+        beq ga_found
+        cmp #2
+        beq ga_not_found
+ga_wait_tick:
+        lda rrnet_dns_timer
+        bne ga_timer_tick
+        lda rrnet_dns_timer+1
+        beq ga_not_found
+        dec rrnet_dns_timer+1
+ga_timer_tick:
+        dec rrnet_dns_timer
+        jmp ga_wait_loop
+ga_found:
+        lda #<rrnet_dns_answer
+        ldx #>rrnet_dns_answer
+        jmp make_ipaddress_from_ptr
+ga_not_found:
+        lda #<string_host_not_found
+        ldx #>string_host_not_found
+        jmp error_message
+ga_oom:
+        jmp error_out_of_memory
 
 ; ---------------------------------------------------------------
 ; RR-Net CS8900A hardware access
@@ -3004,6 +3158,8 @@ network_initialize_object_done:
         rts
 
 rrnet_initialize:
+        lda #0
+        sta rrnet_arp_valid
         lda $de01
         ora #1
         sta $de01
@@ -3324,6 +3480,9 @@ rrnet_receive_no_packet:
 ; ---------------------------------------------------------------
 ; DHCP client over RR-Net
 DHCP_FRAME_LEN = 342
+DNS_FRAME_MAX = 320
+DNS_PORT_SRC_HI = $9c
+DNS_PORT_SRC_LO = $40
 
 dhcp_acquire:
         lda rrnet_dhcp_buf
@@ -3385,6 +3544,8 @@ dhcp_acquire_fail:
         sec
         rts
 dhcp_got_ack:
+        lda #0
+        sta rrnet_arp_valid
         ldy #0
 dhcp_copy_ip:
         lda rrnet_dhcp_offer,y
@@ -3406,6 +3567,13 @@ dhcp_copy_gateway:
         iny
         cpy #4
         bne dhcp_copy_gateway
+        ldy #0
+dhcp_copy_dns:
+        lda rrnet_dhcp_dns,y
+        sta rrnet_dns,y
+        iny
+        cpy #4
+        bne dhcp_copy_dns
         lda #1
         sta rrnet_has_ip
         clc
@@ -3463,10 +3631,10 @@ dhcp_eth_src:
         lda #$45
         sta (D0),y
         ldy #16
-        lda #$48
+        lda #$01
         sta (D0),y
         ldy #17
-        lda #$01
+        lda #$48
         sta (D0),y
         ldy #22
         lda #$40
@@ -3490,10 +3658,10 @@ dhcp_eth_src:
         lda #$43
         sta (D0),y
         ldy #38
-        lda #$34
+        lda #$01
         sta (D0),y
         ldy #39
-        lda #$01
+        lda #$34
         sta (D0),y
         ldy #42
         lda #1
@@ -3933,6 +4101,10 @@ dhcp_parse_mac:
         sta rrnet_dhcp_router+1
         sta rrnet_dhcp_router+2
         sta rrnet_dhcp_router+3
+        sta rrnet_dhcp_dns
+        sta rrnet_dhcp_dns+1
+        sta rrnet_dhcp_dns+2
+        sta rrnet_dhcp_dns+3
         ldy #16
         ldx #0
 dhcp_parse_yiaddr:
@@ -4035,10 +4207,16 @@ dhcp_option_data_ok:
         beq dhcp_opt_mask
         cmp #3
         beq dhcp_opt_router
+        cmp #6
+        bne :+
+        jmp dhcp_opt_dns
+:
         jmp dhcp_option_advance
 dhcp_opt_type:
         lda D3
-        beq dhcp_option_advance
+        bne :+
+        jmp dhcp_option_advance
+:
         ldy #0
         lda (D7),y
         sta rrnet_dhcp_type
@@ -4099,6 +4277,25 @@ dhcp_opt_router:
         iny
         lda (D7),y
         sta rrnet_dhcp_router+3
+        jmp dhcp_option_advance
+dhcp_opt_dns:
+        lda D3
+        cmp #4
+        bcs :+
+        jmp dhcp_option_advance
+:
+        ldy #0
+        lda (D7),y
+        sta rrnet_dhcp_dns
+        iny
+        lda (D7),y
+        sta rrnet_dhcp_dns+1
+        iny
+        lda (D7),y
+        sta rrnet_dhcp_dns+2
+        iny
+        lda (D7),y
+        sta rrnet_dhcp_dns+3
 dhcp_option_advance:
         lda D2
         sta D0
@@ -4114,6 +4311,859 @@ dhcp_option_done:
         rts
 dhcp_parse_reject:
         sec
+        rts
+
+; ---------------------------------------------------------------
+; DNS client over RR-Net
+dns_arp_resolve:
+        lda rrnet_dns_buf
+        sta D0
+        sta zpPtr
+        lda rrnet_dns_buf+1
+        sta D0H
+        sta zpPtr+1
+        lda #60
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        lda #0
+        jsr fill_memory
+        ldy #0
+        lda #$ff
+dns_arp_bcast:
+        sta (D0),y
+        iny
+        cpy #6
+        bne dns_arp_bcast
+        ldy #6
+        ldx #0
+dns_arp_src_mac:
+        lda rrnet_mac,x
+        sta (D0),y
+        iny
+        inx
+        cpx #6
+        bne dns_arp_src_mac
+        ldy #12
+        lda #$08
+        sta (D0),y
+        iny
+        lda #$06
+        sta (D0),y
+        ldy #15
+        lda #1
+        sta (D0),y
+        ldy #16
+        lda #$08
+        sta (D0),y
+        ldy #18
+        lda #6
+        sta (D0),y
+        iny
+        lda #4
+        sta (D0),y
+        ldy #21
+        lda #1
+        sta (D0),y
+        ldy #22
+        ldx #0
+dns_arp_sha:
+        lda rrnet_mac,x
+        sta (D0),y
+        iny
+        inx
+        cpx #6
+        bne dns_arp_sha
+        ldy #28
+        ldx #0
+dns_arp_spa:
+        lda rrnet_ip,x
+        sta (D0),y
+        iny
+        inx
+        cpx #4
+        bne dns_arp_spa
+        ldy #38
+        ldx #0
+dns_arp_tpa:
+        lda rrnet_dns_next_hop,x
+        sta (D0),y
+        iny
+        inx
+        cpx #4
+        bne dns_arp_tpa
+        lda rrnet_dns_buf
+        sta D2
+        lda rrnet_dns_buf+1
+        sta D2H
+        lda #60
+        sta D3
+        lda #0
+        sta D3H
+        jsr rrnet_send
+        bcc dns_arp_sent
+        sec
+        rts
+dns_arp_sent:
+        lda #0
+        sta rrnet_dns_timer
+        lda #$40
+        sta rrnet_dns_timer+1
+dns_arp_wait:
+        jsr rrnet_receive
+        bcs dns_arp_wait_tick
+        jsr span_get_result
+        lda zpCount+1
+        bne dns_arp_len_ok
+        lda zpCount
+        cmp #42
+        bcc dns_arp_wait_tick
+dns_arp_len_ok:
+        lda zpA
+        sta D5
+        lda zpA+1
+        sta D5H
+        ldy #12
+        lda (D5),y
+        cmp #$08
+        bne dns_arp_wait_tick
+        iny
+        lda (D5),y
+        cmp #$06
+        bne dns_arp_wait_tick
+        ldy #20
+        lda (D5),y
+        bne dns_arp_wait_tick
+        iny
+        lda (D5),y
+        cmp #2
+        bne dns_arp_wait_tick
+        ldy #28
+        ldx #0
+dns_arp_check_spa:
+        lda (D5),y
+        cmp rrnet_dns_next_hop,x
+        bne dns_arp_wait_tick
+        iny
+        inx
+        cpx #4
+        bne dns_arp_check_spa
+        ldy #22
+        ldx #0
+dns_arp_copy_mac:
+        lda (D5),y
+        sta rrnet_arp_mac,x
+        iny
+        inx
+        cpx #6
+        bne dns_arp_copy_mac
+        ldx #0
+dns_arp_copy_ip:
+        lda rrnet_dns_next_hop,x
+        sta rrnet_arp_ip,x
+        inx
+        cpx #4
+        bne dns_arp_copy_ip
+        lda #1
+        sta rrnet_arp_valid
+        clc
+        rts
+dns_arp_wait_tick:
+        lda rrnet_dns_timer
+        bne dns_arp_tick
+        lda rrnet_dns_timer+1
+        beq dns_arp_fail
+        dec rrnet_dns_timer+1
+dns_arp_tick:
+        dec rrnet_dns_timer
+        jmp dns_arp_wait
+dns_arp_fail:
+        sec
+        rts
+
+dns_send_query:
+        lda rrnet_dns_buf
+        sta D0
+        sta zpPtr
+        lda rrnet_dns_buf+1
+        sta D0H
+        sta zpPtr+1
+        lda #<DNS_FRAME_MAX
+        sta zpCount
+        lda #>DNS_FRAME_MAX
+        sta zpCount+1
+        lda #0
+        jsr fill_memory
+        ldy #0
+        ldx #0
+dns_q_eth_dst:
+        lda rrnet_arp_mac,x
+        sta (D0),y
+        iny
+        inx
+        cpx #6
+        bne dns_q_eth_dst
+        ldx #0
+dns_q_eth_src:
+        lda rrnet_mac,x
+        sta (D0),y
+        iny
+        inx
+        cpx #6
+        bne dns_q_eth_src
+        ldy #12
+        lda #$08
+        sta (D0),y
+        iny
+        lda #0
+        sta (D0),y
+        ldy #14
+        lda #$45
+        sta (D0),y
+        ldy #22
+        lda #$40
+        sta (D0),y
+        ldy #23
+        lda #17
+        sta (D0),y
+        ldy #26
+        ldx #0
+dns_q_ip_src:
+        lda rrnet_ip,x
+        sta (D0),y
+        iny
+        inx
+        cpx #4
+        bne dns_q_ip_src
+        ldx #0
+dns_q_ip_dst:
+        lda rrnet_dns,x
+        sta (D0),y
+        iny
+        inx
+        cpx #4
+        bne dns_q_ip_dst
+        ldy #34
+        lda #DNS_PORT_SRC_HI
+        sta (D0),y
+        iny
+        lda #DNS_PORT_SRC_LO
+        sta (D0),y
+        ldy #36
+        lda #0
+        sta (D0),y
+        iny
+        lda #53
+        sta (D0),y
+        inc rrnet_dns_id
+        bne :+
+        inc rrnet_dns_id+1
+:
+        ldy #42
+        lda rrnet_dns_id+1
+        sta (D0),y
+        iny
+        lda rrnet_dns_id
+        sta (D0),y
+        ldy #44
+        lda #$01
+        sta (D0),y
+        ldy #46
+        lda #0
+        sta (D0),y
+        iny
+        lda #1
+        sta (D0),y
+        lda D0
+        clc
+        adc #54
+        sta D4
+        lda D0H
+        adc #0
+        sta D4H
+        lda rrnet_dns_name_ptr
+        sta D5
+        lda rrnet_dns_name_ptr+1
+        sta D5H
+        lda rrnet_dns_name_len
+        sta D6
+dns_q_name_next:
+        lda D6
+        beq dns_q_name_done
+        lda D4
+        sta D7
+        lda D4H
+        sta D7H
+        ldy #0
+        lda #0
+        sta (D4),y
+        PTR_INC D4
+        lda #0
+        sta D8
+dns_q_name_char:
+        lda D6
+        beq dns_q_name_label_end
+        ldy #0
+        lda (D5),y
+        cmp #'.'
+        beq dns_q_name_dot
+        inc D8
+        lda D8
+        cmp #64
+        bcc :+
+        jmp dns_q_name_bad
+:
+        lda (D5),y
+        ldy #0
+        sta (D4),y
+        PTR_INC D4
+        PTR_INC D5
+        dec D6
+        jmp dns_q_name_char
+dns_q_name_dot:
+        PTR_INC D5
+        dec D6
+        lda D8
+        bne :+
+        jmp dns_q_name_bad
+:
+dns_q_name_label_end:
+        lda D8
+        bne :+
+        jmp dns_q_name_bad
+:
+        ldy #0
+        lda D8
+        sta (D7),y
+        jmp dns_q_name_next
+dns_q_name_done:
+        ldy #0
+        lda #0
+        sta (D4),y
+        PTR_INC D4
+        lda #0
+        sta (D4),y
+        PTR_INC D4
+        lda #1
+        sta (D4),y
+        PTR_INC D4
+        lda #0
+        sta (D4),y
+        PTR_INC D4
+        lda #1
+        sta (D4),y
+        PTR_INC D4
+        lda D4
+        sec
+        sbc D0
+        sta rrnet_dns_len
+        lda D4H
+        sbc D0H
+        sta rrnet_dns_len+1
+        lda rrnet_dns_len
+        sec
+        sbc #14
+        sta D3
+        lda rrnet_dns_len+1
+        sbc #0
+        sta D3H
+        ldy #16
+        lda D3H
+        sta (D0),y
+        iny
+        lda D3
+        sta (D0),y
+        lda rrnet_dns_len
+        sec
+        sbc #34
+        sta D3
+        lda rrnet_dns_len+1
+        sbc #0
+        sta D3H
+        ldy #38
+        lda D3H
+        sta (D0),y
+        iny
+        lda D3
+        sta (D0),y
+        lda rrnet_dns_len
+        sta D3
+        lda rrnet_dns_len+1
+        sta D3H
+dns_q_pad_even:
+        lda D3
+        and #1
+        beq dns_q_pad_min
+        ldy #0
+        lda #0
+        sta (D4),y
+        PTR_INC D4
+        inc D3
+        bne dns_q_pad_min
+        inc D3H
+dns_q_pad_min:
+        lda D3H
+        bne dns_q_pad_done
+        lda D3
+        cmp #60
+        bcs dns_q_pad_done
+dns_q_pad_loop:
+        ldy #0
+        lda #0
+        sta (D4),y
+        PTR_INC D4
+        inc D3
+        lda D3
+        cmp #60
+        bcc dns_q_pad_loop
+dns_q_pad_done:
+        jsr dhcp_ip_checksum
+        lda rrnet_dns_buf
+        sta D2
+        lda rrnet_dns_buf+1
+        sta D2H
+        jsr rrnet_send
+        rts
+dns_q_name_bad:
+        sec
+        rts
+
+; D9/D9H = name pointer, D1/D1H = frame end. Advance D9 past the name.
+; Carry set when the name is invalid or goes past the frame end.
+dns_skip_name:
+        lda D9H
+        cmp D1H
+        bcc dns_skip_name_loop
+        bne dns_skip_name_bad
+        lda D9
+        cmp D1
+        bcs dns_skip_name_bad
+dns_skip_name_loop:
+        ldy #0
+        lda (D9),y
+        beq dns_skip_name_term
+        and #$c0
+        cmp #$c0
+        beq dns_skip_name_ptr
+        cmp #0
+        bne dns_skip_name_bad
+        ldy #0
+        lda (D9),y
+        sta D2
+        lda #0
+        sta D2H
+        lda D9
+        clc
+        adc D2
+        sta D9
+        lda D9H
+        adc D2H
+        sta D9H
+        inc D9
+        bne :+
+        inc D9H
+:
+        jmp dns_skip_name
+dns_skip_name_term:
+        inc D9
+        bne :+
+        inc D9H
+:
+        lda D1H
+        cmp D9H
+        bcc dns_skip_name_bad
+        bne dns_skip_name_ok
+        lda D1
+        cmp D9
+        bcc dns_skip_name_bad
+        bne dns_skip_name_ok
+dns_skip_name_ok:
+        clc
+        rts
+dns_skip_name_ptr:
+        lda D9
+        clc
+        adc #2
+        sta D9
+        lda D9H
+        adc #0
+        sta D9H
+        lda D1H
+        cmp D9H
+        bcc dns_skip_name_bad
+        bne dns_skip_name_ok
+        lda D1
+        cmp D9
+        bcs dns_skip_name_ok
+dns_skip_name_bad:
+        sec
+        rts
+
+; Parse a received frame in the ByteArray at zpResult.
+; A = 0: ignore frame; 1: answer IP in rrnet_dns_answer; 2: final failure.
+dns_parse_reply:
+        jsr span_get_result
+        lda zpA
+        sta D5
+        lda zpA+1
+        sta D5H
+        lda zpCount
+        sta D4
+        lda zpCount+1
+        sta D4H
+        lda D5
+        clc
+        adc D4
+        sta D1
+        lda D5H
+        adc D4H
+        sta D1H
+        lda D4H
+        bne dns_parse_min_ok
+        lda D4
+        cmp #54
+        bcs :+
+        jmp dns_parse_ignore
+:
+dns_parse_min_ok:
+        ldy #12
+        lda (D5),y
+        cmp #$08
+        beq :+
+        jmp dns_parse_ignore
+:
+        iny
+        lda (D5),y
+        beq :+
+        jmp dns_parse_ignore
+:
+        ldy #14
+        lda (D5),y
+        and #$f0
+        cmp #$40
+        beq :+
+        jmp dns_parse_ignore
+:
+        lda (D5),y
+        and #$0f
+        cmp #5
+        bcs :+
+        jmp dns_parse_ignore
+:
+        asl a
+        asl a
+        sta D6
+        ldy #23
+        lda (D5),y
+        cmp #17
+        beq :+
+        jmp dns_parse_ignore
+:
+        ldy #26
+        ldx #0
+dns_parse_src:
+        lda (D5),y
+        cmp rrnet_dns,x
+        beq :+
+        jmp dns_parse_ignore
+:
+        iny
+        inx
+        cpx #4
+        bne dns_parse_src
+        lda #14
+        clc
+        adc D6
+        sta D7
+        lda D5
+        clc
+        adc D7
+        sta D8
+        lda D5H
+        adc #0
+        sta D8H
+        lda D8
+        clc
+        adc #8
+        sta D9
+        lda D8H
+        adc #0
+        sta D9H
+        lda D1H
+        cmp D9H
+        bcs :+
+        jmp dns_parse_ignore
+:
+        bne dns_parse_udp_len_ok
+        lda D1
+        cmp D9
+        bcs :+
+        jmp dns_parse_ignore
+:
+dns_parse_udp_len_ok:
+        ldy #0
+        lda (D8),y
+        beq :+
+        jmp dns_parse_ignore
+:
+        iny
+        lda (D8),y
+        cmp #53
+        beq :+
+        jmp dns_parse_ignore
+:
+        iny
+        lda (D8),y
+        cmp #DNS_PORT_SRC_HI
+        beq :+
+        jmp dns_parse_ignore
+:
+        iny
+        lda (D8),y
+        cmp #DNS_PORT_SRC_LO
+        beq :+
+        jmp dns_parse_ignore
+:
+        lda D8
+        clc
+        adc #8
+        sta D8
+        lda D8H
+        adc #0
+        sta D8H
+        lda D8
+        clc
+        adc #12
+        sta D9
+        lda D8H
+        adc #0
+        sta D9H
+        lda D1H
+        cmp D9H
+        bcs :+
+        jmp dns_parse_ignore
+:
+        bne dns_parse_hdr_len_ok
+        lda D1
+        cmp D9
+        bcs :+
+        jmp dns_parse_ignore
+:
+dns_parse_hdr_len_ok:
+        ldy #0
+        lda (D8),y
+        cmp rrnet_dns_id+1
+        beq :+
+        jmp dns_parse_ignore
+:
+        iny
+        lda (D8),y
+        cmp rrnet_dns_id
+        beq :+
+        jmp dns_parse_ignore
+:
+        iny
+        lda (D8),y
+        and #$80
+        bne :+
+        jmp dns_parse_ignore
+:
+        ldy #3
+        lda (D8),y
+        and #$0f
+        beq :+
+        jmp dns_parse_final_fail
+:
+        ldy #4
+        lda (D8),y
+        sta D6H
+        iny
+        lda (D8),y
+        sta D6
+        ldy #6
+        lda (D8),y
+        sta D10H
+        iny
+        lda (D8),y
+        sta D10
+        ora D10
+        bne :+
+        jmp dns_parse_final_fail
+:
+        lda D8
+        clc
+        adc #12
+        sta D9
+        lda D8H
+        adc #0
+        sta D9H
+dns_parse_question_loop:
+        lda D6
+        ora D6H
+        beq dns_parse_question_done
+        jsr dns_skip_name
+        bcc :+
+        jmp dns_parse_ignore
+:
+        lda D9
+        clc
+        adc #4
+        sta D2
+        lda D9H
+        adc #0
+        sta D2H
+        lda D1H
+        cmp D2H
+        bcs :+
+        jmp dns_parse_ignore
+:
+        bne dns_parse_q_adv_ok
+        lda D1
+        cmp D2
+        bcs :+
+        jmp dns_parse_ignore
+:
+dns_parse_q_adv_ok:
+        lda D2
+        sta D9
+        lda D2H
+        sta D9H
+        lda D6
+        bne :+
+        dec D6H
+:
+        dec D6
+        jmp dns_parse_question_loop
+dns_parse_question_done:
+dns_parse_answer_loop:
+        lda D10
+        ora D10H
+        bne :+
+        jmp dns_parse_final_fail
+:
+        jsr dns_skip_name
+        bcc :+
+        jmp dns_parse_ignore
+:
+        lda D9
+        clc
+        adc #10
+        sta D2
+        lda D9H
+        adc #0
+        sta D2H
+        lda D1H
+        cmp D2H
+        bcs :+
+        jmp dns_parse_ignore
+:
+        bne dns_parse_ans_hdr_ok
+        lda D1
+        cmp D2
+        bcs :+
+        jmp dns_parse_ignore
+:
+dns_parse_ans_hdr_ok:
+        ldy #0
+        lda (D9),y
+        bne dns_parse_next_answer
+        iny
+        lda (D9),y
+        cmp #1
+        bne dns_parse_next_answer
+        ldy #2
+        lda (D9),y
+        bne dns_parse_next_answer
+        iny
+        lda (D9),y
+        cmp #1
+        bne dns_parse_next_answer
+        ldy #8
+        lda (D9),y
+        sta D7H
+        iny
+        lda (D9),y
+        sta D7
+        lda D7H
+        bne dns_parse_advance_record
+        lda D7
+        cmp #4
+        bne dns_parse_advance_record
+        lda D9
+        clc
+        adc #14
+        sta D2
+        lda D9H
+        adc #0
+        sta D2H
+        lda D1H
+        cmp D2H
+        bcs :+
+        jmp dns_parse_ignore
+:
+        bne dns_parse_copy_answer
+        lda D1
+        cmp D2
+        bcs :+
+        jmp dns_parse_ignore
+:
+dns_parse_copy_answer:
+        ldy #10
+        ldx #0
+dns_parse_copy_loop:
+        lda (D9),y
+        sta rrnet_dns_answer,x
+        iny
+        inx
+        cpx #4
+        bne dns_parse_copy_loop
+        lda #1
+        rts
+dns_parse_next_answer:
+        ldy #8
+        lda (D9),y
+        sta D7H
+        iny
+        lda (D9),y
+        sta D7
+dns_parse_advance_record:
+        lda D9
+        clc
+        adc #10
+        sta D2
+        lda D9H
+        adc #0
+        sta D2H
+        lda D2
+        clc
+        adc D7
+        sta D9
+        lda D2H
+        adc D7H
+        sta D9H
+        lda D1H
+        cmp D9H
+        bcs :+
+        jmp dns_parse_ignore
+:
+        bne dns_parse_ans_adv_ok
+        lda D1
+        cmp D9
+        bcs :+
+        jmp dns_parse_ignore
+:
+dns_parse_ans_adv_ok:
+        lda D10
+        bne :+
+        dec D10H
+:
+        dec D10
+        jmp dns_parse_answer_loop
+dns_parse_ignore:
+        lda #0
+        rts
+dns_parse_final_fail:
+        lda #2
         rts
 
 string_not_supported: .byte "Not supported on this platform", 0
@@ -5429,6 +6479,19 @@ rrnet_dhcp_type:         .res 1
 rrnet_dhcp_want:         .res 1
 rrnet_dhcp_retry:        .res 1
 rrnet_dhcp_timer:        .res 2
+rrnet_dhcp_dns:          .res 4
+rrnet_dns:               .res 4
+rrnet_dns_buf:           .res 2
+rrnet_dns_len:           .res 2
+rrnet_dns_id:            .res 2
+rrnet_dns_next_hop:      .res 4
+rrnet_dns_answer:        .res 4
+rrnet_dns_name_ptr:      .res 2
+rrnet_dns_name_len:      .res 2
+rrnet_dns_timer:         .res 2
+rrnet_arp_ip:            .res 4
+rrnet_arp_mac:           .res 6
+rrnet_arp_valid:         .res 1
 .segment "EXTRA2"
 
 ; storage descriptors and scan list: drives 8, 9, 10, 11
@@ -5969,6 +7032,30 @@ append_audio_pointers_skip:
         cmp #16
         bne append_audio_pointers_loop
         rts
+
+handler_system_get_available_memory:
+        sec
+        lda #<DATAEND
+        sbc zpHeapData
+        sta zpE
+        lda #>DATAEND
+        sbc zpHeapData+1
+        sta zpE+1
+        sec
+        lda #<CELLEND
+        sbc zpHeapCell
+        sta zpA
+        lda #>CELLEND
+        sbc zpHeapCell+1
+        sta zpA+1
+        clc
+        lda zpE
+        adc zpA
+        sta zpE
+        lda zpE+1
+        adc zpA+1
+        sta zpE+1
+        jmp integer_result
 
 handler_system_get_processors:
         jsr devices_initialize

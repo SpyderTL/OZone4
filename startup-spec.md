@@ -361,7 +361,7 @@ Static methods are marked with `*`.
 | NetworkDevice (child of Device) | (none) | `GetHardwareAddress()`, `GetNetworks()`, `Connect(network, password)`, `EnablePromiscuousMode()`, `DisablePromiscuousMode()` |
 | Network | (none) | `GetName()`, `GetSignalStrength()`, `GetVirtualNetworkId()` |
 | NetworkConnection | (none) | `Send(packet)`, `Receive()`, `Close()`, `GetInternetConnection()` |
-| InternetConnection | (none) | `GetIPAddress4()`, `GetIPAddress6()`, `GetGatewayAddress4()`, `GetGatewayAddress6()`, `Send(packet)`, `Receive()`, `GetAddress(name)` |
+| InternetConnection | (none) | `GetIPAddress4()`, `GetIPAddress6()`, `GetGatewayAddress4()`, `GetGatewayAddress6()`, `GetDnsAddress()`, `Send(packet)`, `Receive()`, `GetAddress(name)` |
 | InternetPacket | `Create(sourceAddress, destinationAddress, data)` | `GetSourceAddress()`, `GetDestinationAddress()`, `GetData()` |
 | TcpPacket (child of InternetPacket) | `Create(sourceAddress, sourcePort, destinationAddress, destinationPort, data)` | `GetSourcePort()`, `GetDestinationPort()` |
 | UdpPacket (child of InternetPacket) | `Create(sourceAddress, sourcePort, destinationAddress, destinationPort, data)` | `GetSourcePort()`, `GetDestinationPort()` |
@@ -777,8 +777,10 @@ object. An InternetConnection has four address methods: `GetIPAddress4()` (the
 address of this system, as an IPAddress object of 4 bytes), `GetIPAddress6()`
 (the address of this system, an IPAddress object of 6 bytes),
 `GetGatewayAddress4()` (the gateway address, an IPAddress object of 4 bytes),
-and `GetGatewayAddress6()` (the gateway address, an IPAddress object of 6
-bytes).
+`GetGatewayAddress6()` (the gateway address, an IPAddress object of 6 bytes),
+and `GetDnsAddress()` (the DNS server address, an IPAddress object of 4 bytes).
+If DHCP gives no DNS server address, `GetDnsAddress()` returns an Error
+object.
 
 An `IPAddress` holds one IP address, of 4 or 6 bytes. Its `ToString()` returns
 the address as text: for 4 bytes, the four numbers with a dot between, for
