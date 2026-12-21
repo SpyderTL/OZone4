@@ -1601,13 +1601,13 @@ network_connection_instance_methods:
 internet_connection_instance_methods:
         .word text_get_ip4
         .byte 13
-        .word handler_not_supported
+        .word handler_internetconnection_get_ip4
         .word text_get_ip6
         .byte 13
         .word handler_not_supported
         .word text_get_gateway4
         .byte 18
-        .word handler_not_supported
+        .word handler_internetconnection_get_gateway4
         .word text_get_gateway6
         .byte 18
         .word handler_not_supported
@@ -2694,11 +2694,63 @@ handler_network_connection_close:
 handler_network_connection_get_internet:
         jsr network_connection_check_open
         bcs network_connection_internet_ret
+        jsr dhcp_acquire
+        bcs network_connection_internet_fail
+        lda #<internetconnection_class
+        ldx #>internetconnection_class
+        jmp object_new
+network_connection_internet_fail:
         lda #<string_no_internet
         ldx #>string_no_internet
         jmp error_message
 network_connection_internet_ret:
         rts
+
+handler_internetconnection_get_ip4:
+        lda #<rrnet_ip
+        ldx #>rrnet_ip
+        jmp make_ipaddress_from_ptr
+handler_internetconnection_get_gateway4:
+        lda #<rrnet_gateway
+        ldx #>rrnet_gateway
+; A/X points to 4 address bytes. Out: zpResult IPAddress.
+make_ipaddress_from_ptr:
+        sta zpA
+        stx zpA+1
+        lda #4
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        jsr allocate_bytes
+        bcs make_ipaddress_oom
+        lda zpC
+        sta D4
+        lda zpC+1
+        sta D4H
+        lda zpC
+        sta zpPtr
+        lda zpC+1
+        sta zpPtr+1
+        ldy #0
+make_ipaddress_copy:
+        lda (zpA),y
+        sta (zpPtr),y
+        iny
+        cpy #4
+        bne make_ipaddress_copy
+        lda D4
+        sta zpPtr
+        lda D4H
+        sta zpPtr+1
+        lda #4
+        sta zpE
+        lda #0
+        sta zpE+1
+        lda #<ipaddress_class
+        ldx #>ipaddress_class
+        jmp new_object_span
+make_ipaddress_oom:
+        jmp error_out_of_memory
 
 handler_network_connection_to_string:
         lda #<string_network_connection_text
@@ -3084,6 +3136,801 @@ rrnet_receive_oom:
         clc
         rts
 rrnet_receive_no_packet:
+        sec
+        rts
+
+; ---------------------------------------------------------------
+; DHCP client over RR-Net
+DHCP_FRAME_LEN = 342
+
+dhcp_acquire:
+        lda rrnet_dhcp_buf
+        ora rrnet_dhcp_buf+1
+        bne dhcp_have_buf
+        lda #<DHCP_FRAME_LEN
+        sta zpCount
+        lda #>DHCP_FRAME_LEN
+        sta zpCount+1
+        jsr allocate_bytes
+        bcs dhcp_acquire_fail
+        lda zpC
+        sta rrnet_dhcp_buf
+        lda zpC+1
+        sta rrnet_dhcp_buf+1
+dhcp_have_buf:
+        lda #0
+        sta rrnet_has_ip
+        lda rrnet_dhcp_xid
+        ora rrnet_dhcp_xid+1
+        ora rrnet_dhcp_xid+2
+        ora rrnet_dhcp_xid+3
+        bne dhcp_xid_inc
+        lda #$4f
+        sta rrnet_dhcp_xid
+        lda #$5a
+        sta rrnet_dhcp_xid+1
+        lda #$31
+        sta rrnet_dhcp_xid+2
+        lda #0
+        sta rrnet_dhcp_xid+3
+dhcp_xid_inc:
+        inc rrnet_dhcp_xid+3
+        lda #3
+        sta rrnet_dhcp_retry
+dhcp_discover_retry:
+        jsr dhcp_build_discover
+        jsr dhcp_send_frame
+        bcs dhcp_acquire_fail
+        lda #2
+        jsr dhcp_wait_reply
+        bcc dhcp_got_offer
+        dec rrnet_dhcp_retry
+        bne dhcp_discover_retry
+        jmp dhcp_acquire_fail
+dhcp_got_offer:
+        lda #3
+        sta rrnet_dhcp_retry
+dhcp_request_retry:
+        jsr dhcp_build_request
+        jsr dhcp_send_frame
+        bcs dhcp_acquire_fail
+        lda #5
+        jsr dhcp_wait_reply
+        bcc dhcp_got_ack
+        dec rrnet_dhcp_retry
+        bne dhcp_request_retry
+dhcp_acquire_fail:
+        sec
+        rts
+dhcp_got_ack:
+        ldy #0
+dhcp_copy_ip:
+        lda rrnet_dhcp_offer,y
+        sta rrnet_ip,y
+        iny
+        cpy #4
+        bne dhcp_copy_ip
+        ldy #0
+dhcp_copy_mask:
+        lda rrnet_dhcp_mask,y
+        sta rrnet_mask,y
+        iny
+        cpy #4
+        bne dhcp_copy_mask
+        ldy #0
+dhcp_copy_gateway:
+        lda rrnet_dhcp_router,y
+        sta rrnet_gateway,y
+        iny
+        cpy #4
+        bne dhcp_copy_gateway
+        lda #1
+        sta rrnet_has_ip
+        clc
+        rts
+
+dhcp_send_frame:
+        lda rrnet_dhcp_buf
+        sta D2
+        lda rrnet_dhcp_buf+1
+        sta D2H
+        lda #<DHCP_FRAME_LEN
+        sta D3
+        lda #>DHCP_FRAME_LEN
+        sta D3H
+        jmp rrnet_send
+
+; Build the common Ethernet, IP, UDP and BOOTP header in the frame buffer.
+; Out: D0/D0H = frame buffer.
+dhcp_frame_init:
+        lda rrnet_dhcp_buf
+        sta D0
+        sta zpPtr
+        lda rrnet_dhcp_buf+1
+        sta D0H
+        sta zpPtr+1
+        lda #<DHCP_FRAME_LEN
+        sta zpCount
+        lda #>DHCP_FRAME_LEN
+        sta zpCount+1
+        lda #0
+        jsr fill_memory
+        ldy #0
+        lda #$ff
+dhcp_eth_dst:
+        sta (D0),y
+        iny
+        cpy #6
+        bne dhcp_eth_dst
+        ldy #6
+        ldx #0
+dhcp_eth_src:
+        lda rrnet_mac,x
+        sta (D0),y
+        iny
+        inx
+        cpx #6
+        bne dhcp_eth_src
+        ldy #12
+        lda #$08
+        sta (D0),y
+        iny
+        lda #0
+        sta (D0),y
+        ldy #14
+        lda #$45
+        sta (D0),y
+        ldy #16
+        lda #$48
+        sta (D0),y
+        ldy #17
+        lda #$01
+        sta (D0),y
+        ldy #22
+        lda #$40
+        sta (D0),y
+        ldy #23
+        lda #$11
+        sta (D0),y
+        ldy #30
+        lda #$ff
+        sta (D0),y
+        iny
+        sta (D0),y
+        iny
+        sta (D0),y
+        iny
+        sta (D0),y
+        ldy #35
+        lda #$44
+        sta (D0),y
+        ldy #37
+        lda #$43
+        sta (D0),y
+        ldy #38
+        lda #$34
+        sta (D0),y
+        ldy #39
+        lda #$01
+        sta (D0),y
+        ldy #42
+        lda #1
+        sta (D0),y
+        ldy #43
+        lda #1
+        sta (D0),y
+        ldy #44
+        lda #6
+        sta (D0),y
+        ldy #46
+        ldx #0
+dhcp_frame_xid:
+        lda rrnet_dhcp_xid,x
+        sta (D0),y
+        iny
+        inx
+        cpx #4
+        bne dhcp_frame_xid
+        ldy #52
+        lda #$80
+        sta (D0),y
+        ldy #70
+        ldx #0
+dhcp_frame_mac:
+        lda rrnet_mac,x
+        sta (D0),y
+        iny
+        inx
+        cpx #6
+        bne dhcp_frame_mac
+        lda D0
+        clc
+        adc #<278
+        sta D7
+        lda D0H
+        adc #>278
+        sta D7H
+        ldy #0
+        lda #$63
+        sta (D7),y
+        iny
+        lda #$82
+        sta (D7),y
+        iny
+        lda #$53
+        sta (D7),y
+        iny
+        lda #$63
+        sta (D7),y
+        jsr dhcp_ip_checksum
+        clc
+        rts
+
+dhcp_ip_checksum:
+        lda #0
+        sta D4
+        sta D5
+        sta D6
+        lda D0
+        clc
+        adc #14
+        sta D7
+        lda D0H
+        adc #0
+        sta D7H
+        ldx #10
+dhcp_checksum_loop:
+        ldy #0
+        lda (D7),y
+        sta D8
+        iny
+        lda (D7),y
+        sta D9
+        clc
+        lda D4
+        adc D9
+        sta D4
+        lda D5
+        adc D8
+        sta D5
+        lda D6
+        adc #0
+        sta D6
+        lda D7
+        clc
+        adc #2
+        sta D7
+        bcc :+
+        inc D7H
+:
+        dex
+        bne dhcp_checksum_loop
+        clc
+        lda D4
+        adc D6
+        sta D4
+        lda D5
+        adc #0
+        sta D5
+        bcc dhcp_checksum_folded
+        inc D4
+        bne dhcp_checksum_folded
+        inc D5
+dhcp_checksum_folded:
+        lda D5
+        eor #$ff
+        ldy #24
+        sta (D0),y
+        lda D4
+        eor #$ff
+        ldy #25
+        sta (D0),y
+        rts
+
+dhcp_build_discover:
+        jsr dhcp_frame_init
+        lda D0
+        clc
+        adc #<282
+        sta D7
+        lda D0H
+        adc #>282
+        sta D7H
+        ldy #0
+        lda #53
+        sta (D7),y
+        iny
+        lda #1
+        sta (D7),y
+        iny
+        lda #1
+        sta (D7),y
+        iny
+        lda #55
+        sta (D7),y
+        iny
+        lda #3
+        sta (D7),y
+        iny
+        lda #1
+        sta (D7),y
+        iny
+        lda #3
+        sta (D7),y
+        iny
+        lda #6
+        sta (D7),y
+        iny
+        lda #255
+        sta (D7),y
+        clc
+        rts
+
+dhcp_build_request:
+        jsr dhcp_frame_init
+        lda D0
+        clc
+        adc #<282
+        sta D7
+        lda D0H
+        adc #>282
+        sta D7H
+        ldy #0
+        lda #53
+        sta (D7),y
+        iny
+        lda #1
+        sta (D7),y
+        iny
+        lda #3
+        sta (D7),y
+        iny
+        lda #50
+        sta (D7),y
+        iny
+        lda #4
+        sta (D7),y
+        iny
+        ldx #0
+dhcp_request_ip:
+        lda rrnet_dhcp_offer,x
+        sta (D7),y
+        iny
+        inx
+        cpx #4
+        bne dhcp_request_ip
+        lda #54
+        sta (D7),y
+        iny
+        lda #4
+        sta (D7),y
+        iny
+        ldx #0
+dhcp_request_server:
+        lda rrnet_dhcp_server,x
+        sta (D7),y
+        iny
+        inx
+        cpx #4
+        bne dhcp_request_server
+        lda #55
+        sta (D7),y
+        iny
+        lda #3
+        sta (D7),y
+        iny
+        lda #1
+        sta (D7),y
+        iny
+        lda #3
+        sta (D7),y
+        iny
+        lda #6
+        sta (D7),y
+        iny
+        lda #255
+        sta (D7),y
+        clc
+        rts
+
+; Wait for a DHCP reply of type A. Carry clear when one was parsed.
+dhcp_wait_reply:
+        sta rrnet_dhcp_want
+        lda #0
+        sta rrnet_dhcp_timer
+        lda #$20
+        sta rrnet_dhcp_timer+1
+dhcp_poll_loop:
+        jsr rrnet_receive
+        bcs dhcp_poll_next
+        jsr dhcp_parse_reply
+        bcs dhcp_poll_next
+        cmp rrnet_dhcp_want
+        beq dhcp_poll_found
+        cmp #6
+        beq dhcp_poll_nak
+dhcp_poll_next:
+        lda rrnet_dhcp_timer
+        bne dhcp_poll_dec_low
+        lda rrnet_dhcp_timer+1
+        beq dhcp_poll_timeout
+        dec rrnet_dhcp_timer+1
+dhcp_poll_dec_low:
+        dec rrnet_dhcp_timer
+        jmp dhcp_poll_loop
+dhcp_poll_found:
+        clc
+        rts
+dhcp_poll_nak:
+        sec
+        rts
+dhcp_poll_timeout:
+        sec
+        rts
+
+; Parse a DHCP reply in the ByteArray at zpResult.
+; Carry clear and A = message type when valid; fills offer, server, mask, router.
+dhcp_parse_reply:
+        jsr span_get_result
+        lda zpA
+        sta D5
+        lda zpA+1
+        sta D5H
+        lda zpCount
+        sta D4
+        lda zpCount+1
+        sta D4H
+        lda zpCount+1
+        cmp #$01
+        bcs :+
+        jmp dhcp_parse_reject
+:
+        bne dhcp_parse_len_ok
+        lda zpCount
+        cmp #$1a
+        bcs :+
+        jmp dhcp_parse_reject
+:
+dhcp_parse_len_ok:
+        ldy #12
+        lda (D5),y
+        cmp #$08
+        beq :+
+        jmp dhcp_parse_reject
+:
+        iny
+        lda (D5),y
+        beq :+
+        jmp dhcp_parse_reject
+:
+        ldy #14
+        lda (D5),y
+        and #$0f
+        cmp #5
+        bcs :+
+        jmp dhcp_parse_reject
+:
+        asl a
+        asl a
+        sta D6
+        ldy #23
+        lda (D5),y
+        cmp #17
+        beq :+
+        jmp dhcp_parse_reject
+:
+        lda #14
+        clc
+        adc D6
+        sta D7
+        lda D5
+        clc
+        adc D7
+        sta D8
+        lda D5H
+        adc #0
+        sta D8H
+        ldy #2
+        lda (D8),y
+        beq :+
+        jmp dhcp_parse_reject
+:
+        iny
+        lda (D8),y
+        cmp #68
+        beq :+
+        jmp dhcp_parse_reject
+:
+        lda D7
+        clc
+        adc #8
+        sta D7
+        lda D7
+        clc
+        adc #240
+        sta D8
+        lda #0
+        adc #0
+        sta D8H
+        lda D4H
+        cmp D8H
+        bcs :+
+        jmp dhcp_parse_reject
+:
+        bne dhcp_parse_dhcp_ptr
+        lda D4
+        cmp D8
+        bcs :+
+        jmp dhcp_parse_reject
+:
+dhcp_parse_dhcp_ptr:
+        lda D5
+        clc
+        adc D7
+        sta D9
+        lda D5H
+        adc #0
+        sta D9H
+        ldy #0
+        lda (D9),y
+        cmp #2
+        beq :+
+        jmp dhcp_parse_reject
+:
+        ldy #1
+        lda (D9),y
+        cmp #1
+        beq :+
+        jmp dhcp_parse_reject
+:
+        ldy #2
+        lda (D9),y
+        cmp #6
+        beq :+
+        jmp dhcp_parse_reject
+:
+        ldy #4
+        ldx #0
+dhcp_parse_xid:
+        lda (D9),y
+        cmp rrnet_dhcp_xid,x
+        beq :+
+        jmp dhcp_parse_reject
+:
+        iny
+        inx
+        cpx #4
+        bne dhcp_parse_xid
+        ldy #28
+        ldx #0
+dhcp_parse_mac:
+        lda (D9),y
+        cmp rrnet_mac,x
+        beq :+
+        jmp dhcp_parse_reject
+:
+        iny
+        inx
+        cpx #6
+        bne dhcp_parse_mac
+        ldy #236
+        lda (D9),y
+        cmp #$63
+        beq :+
+        jmp dhcp_parse_reject
+:
+        iny
+        lda (D9),y
+        cmp #$82
+        beq :+
+        jmp dhcp_parse_reject
+:
+        iny
+        lda (D9),y
+        cmp #$53
+        beq :+
+        jmp dhcp_parse_reject
+:
+        iny
+        lda (D9),y
+        cmp #$63
+        beq :+
+        jmp dhcp_parse_reject
+:
+        lda #0
+        sta rrnet_dhcp_type
+        sta rrnet_dhcp_server
+        sta rrnet_dhcp_server+1
+        sta rrnet_dhcp_server+2
+        sta rrnet_dhcp_server+3
+        sta rrnet_dhcp_mask
+        sta rrnet_dhcp_mask+1
+        sta rrnet_dhcp_mask+2
+        sta rrnet_dhcp_mask+3
+        sta rrnet_dhcp_router
+        sta rrnet_dhcp_router+1
+        sta rrnet_dhcp_router+2
+        sta rrnet_dhcp_router+3
+        ldy #16
+        ldx #0
+dhcp_parse_yiaddr:
+        lda (D9),y
+        sta rrnet_dhcp_offer,x
+        iny
+        inx
+        cpx #4
+        bne dhcp_parse_yiaddr
+        lda D9
+        clc
+        adc #240
+        sta D0
+        lda D9H
+        adc #0
+        sta D0H
+        lda D5
+        clc
+        adc D4
+        sta D1
+        lda D5H
+        adc D4H
+        sta D1H
+dhcp_option_loop:
+        lda D0H
+        cmp D1H
+        bcc dhcp_option_inside
+        beq :+
+        jmp dhcp_option_done
+:
+        lda D0
+        cmp D1
+        bcc :+
+        jmp dhcp_option_done
+:
+dhcp_option_inside:
+        ldy #0
+        lda (D0),y
+        cmp #255
+        bne :+
+        jmp dhcp_option_done
+:
+        cmp #0
+        bne dhcp_option_code
+        inc D0
+        bne dhcp_option_loop
+        inc D0H
+        jmp dhcp_option_loop
+dhcp_option_code:
+        sta D10
+        lda D0
+        clc
+        adc #2
+        sta D7
+        lda D0H
+        adc #0
+        sta D7H
+        lda D1H
+        cmp D7H
+        bcs :+
+        jmp dhcp_parse_reject
+:
+        bne dhcp_option_len_ok
+        lda D1
+        cmp D7
+        bcs :+
+        jmp dhcp_parse_reject
+:
+dhcp_option_len_ok:
+        ldy #1
+        lda (D0),y
+        sta D3
+        lda #0
+        sta D3H
+        lda D7
+        clc
+        adc D3
+        sta D2
+        lda D7H
+        adc D3H
+        sta D2H
+        lda D1H
+        cmp D2H
+        bcs :+
+        jmp dhcp_parse_reject
+:
+        bne dhcp_option_data_ok
+        lda D1
+        cmp D2
+        bcs :+
+        jmp dhcp_parse_reject
+:
+dhcp_option_data_ok:
+        lda D10
+        cmp #53
+        beq dhcp_opt_type
+        cmp #54
+        beq dhcp_opt_server
+        cmp #1
+        beq dhcp_opt_mask
+        cmp #3
+        beq dhcp_opt_router
+        jmp dhcp_option_advance
+dhcp_opt_type:
+        lda D3
+        beq dhcp_option_advance
+        ldy #0
+        lda (D7),y
+        sta rrnet_dhcp_type
+        jmp dhcp_option_advance
+dhcp_opt_server:
+        lda D3
+        cmp #4
+        bcs :+
+        jmp dhcp_option_advance
+:
+        ldy #0
+        lda (D7),y
+        sta rrnet_dhcp_server
+        iny
+        lda (D7),y
+        sta rrnet_dhcp_server+1
+        iny
+        lda (D7),y
+        sta rrnet_dhcp_server+2
+        iny
+        lda (D7),y
+        sta rrnet_dhcp_server+3
+        jmp dhcp_option_advance
+dhcp_opt_mask:
+        lda D3
+        cmp #4
+        bcs :+
+        jmp dhcp_option_advance
+:
+        ldy #0
+        lda (D7),y
+        sta rrnet_dhcp_mask
+        iny
+        lda (D7),y
+        sta rrnet_dhcp_mask+1
+        iny
+        lda (D7),y
+        sta rrnet_dhcp_mask+2
+        iny
+        lda (D7),y
+        sta rrnet_dhcp_mask+3
+        jmp dhcp_option_advance
+dhcp_opt_router:
+        lda D3
+        cmp #4
+        bcs :+
+        jmp dhcp_option_advance
+:
+        ldy #0
+        lda (D7),y
+        sta rrnet_dhcp_router
+        iny
+        lda (D7),y
+        sta rrnet_dhcp_router+1
+        iny
+        lda (D7),y
+        sta rrnet_dhcp_router+2
+        iny
+        lda (D7),y
+        sta rrnet_dhcp_router+3
+dhcp_option_advance:
+        lda D2
+        sta D0
+        lda D2H
+        sta D0H
+        jmp dhcp_option_loop
+dhcp_option_done:
+        lda rrnet_dhcp_type
+        bne :+
+        jmp dhcp_parse_reject
+:
+        clc
+        rts
+dhcp_parse_reject:
         sec
         rts
 
@@ -4360,6 +5207,20 @@ device_network_object:   .res 2
 rrnet_present:           .res 1
 rrnet_promisc:           .res 1
 rrnet_mac:               .res 6
+rrnet_ip:                .res 4
+rrnet_mask:              .res 4
+rrnet_gateway:           .res 4
+rrnet_has_ip:            .res 1
+rrnet_dhcp_buf:          .res 2
+rrnet_dhcp_xid:          .res 4
+rrnet_dhcp_offer:        .res 4
+rrnet_dhcp_server:       .res 4
+rrnet_dhcp_mask:         .res 4
+rrnet_dhcp_router:       .res 4
+rrnet_dhcp_type:         .res 1
+rrnet_dhcp_want:         .res 1
+rrnet_dhcp_retry:        .res 1
+rrnet_dhcp_timer:        .res 2
 .segment "EXTRA2"
 
 ; storage descriptors and scan list: drives 8, 9, 10, 11
