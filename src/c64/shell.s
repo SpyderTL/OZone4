@@ -6,7 +6,7 @@
 
 .import console_write, evaluate_line, object_to_string, keyboard_poll, class_list
 .import string_class, integer16_class
-.import print_object
+.import print_object, disable_graphics
 
 shell_run:
         jsr new_prompt
@@ -30,6 +30,11 @@ shell_loop:
         cmp #KEY_UP_FWD
         bne :+
         jmp do_down
+:
+        cmp #KEY_STOP
+        bne :+
+        jsr disable_graphics
+        jmp shell_loop
 :
         cmp #$09
         bne :+

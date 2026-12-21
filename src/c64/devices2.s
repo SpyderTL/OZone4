@@ -79,7 +79,7 @@ V7       = $ae
 .export audio_device_class, sidaudiodevice_class
 .export handler_system_get_devices, handler_system_get_console_devices, handler_system_get_keyboard_devices, handler_system_get_clock_devices
 .export handler_system_get_storage_devices, handler_system_get_graphics_devices, handler_system_get_audio_devices, handler_system_get_network_devices
-.export devices_initialize, make_object_list
+.export devices_initialize, make_object_list, disable_graphics
 .export iec_send_command_byte, iec_release_bus, iec_delay_short, iec_wait_ack, iec_wait_clock_low, return_this
 .export string_argument, integer_argument, integer_this_value, integer_result, print_bytes
 .import make_string, make_integer16, integer16_to_string, integer16_to_decimal, memory_copy, multiply_unsigned16
@@ -413,14 +413,14 @@ text_object_list:  .byte "ObjectList"
 text_list = text_object_list + 6
 text_device = text_get_devices + 3
 text_get_writer:   .byte "GetWriter"
-text_set_graphics_mode: .byte "SetGraphicsMode"
+text_enable:       .byte "Enable"
 text_ip_address = text_get_ip4 + 3
 
 text_boolean:     .byte "Boolean"
 text_byte_array:   .byte "ByteArray"
 text_get_size:     .byte "GetSize"
 text_get = text_get_writer + 0
-text_set = text_set_graphics_mode + 0
+text_set:          .byte "Set"
 text_add = text_ip_address + 2
 text_remove:      .byte "Remove"
 text_get_capacity: .byte "GetCapacity"
@@ -1315,9 +1315,12 @@ imagerenderer_class:
         .word 0, 0, 0
 
 graphics_device_instance_methods:
-        .word text_set_graphics_mode
-        .byte 15
-        .word handler_graphics_set_graphics_mode
+        .word text_enable
+        .byte 6
+        .word handler_graphics_enable
+        .word text_disable
+        .byte 7
+        .word handler_graphics_disable
         .word text_get_modes
         .byte 8
         .word handler_graphics_get_modes
@@ -1392,6 +1395,7 @@ text_renderer = text_vic2_renderer + 4
 text_console_renderer: .byte "ConsoleRenderer"
 text_get_modes: .byte "GetModes"
 text_set_mode: .byte "SetMode"
+text_disable: .byte "Disable"
 text_clear: .byte "Clear"
 text_set_pixel: .byte "SetPixel"
 text_get_renderer: .byte "GetRenderer"
@@ -3104,8 +3108,25 @@ enable_graphics:
         sta $d018
         rts
 
-handler_graphics_set_graphics_mode:
+disable_graphics:
+        lda $dd00
+        and #$fc
+        ora #$03
+        sta $dd00
+        lda #$1b
+        sta $d011
+        lda #$16
+        sta $d018
+        lda #$08
+        sta $d016
+        rts
+
+handler_graphics_enable:
         jsr enable_graphics
+        jmp return_this
+
+handler_graphics_disable:
+        jsr disable_graphics
         jmp return_this
 
 handler_graphics_clear:

@@ -142,6 +142,8 @@ keyboard_compare_next:
 ; ---------------------------------------------------------------
 ; A = key index.  Out: A = event character, 0 if the key has no meaning.
 keyboard_event_for_key:
+        cmp #63                 ; Run/Stop key (Escape on PC)
+        beq keyboard_event_stop
         cmp #7                  ; cursor down/up key
         beq keyboard_event_up
         cmp #54                 ; up arrow key
@@ -154,6 +156,9 @@ keyboard_event_for_key:
 keyboard_event_plain:
         lda keyboard_unshifted_map,y
 keyboard_event_return:
+        rts
+keyboard_event_stop:
+        lda #KEY_STOP
         rts
 keyboard_event_up:
         lda zpShift             ; either shift key: cursor up, go back

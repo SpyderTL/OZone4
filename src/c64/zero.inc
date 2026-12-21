@@ -72,6 +72,7 @@ zpDriveObjects = $98         ; four drive object pointers, one per drive 8 to 11
 KEY_NONE    = $ff
 KEY_UP      = $80          ; up arrow: recall an older command
 KEY_UP_FWD  = $81          ; shift + up arrow: move forward again
+KEY_STOP    = $82          ; Run/Stop: return to text mode
 
 ; command history: 8 entries of 128 bytes (length byte, then text)
 HISTSLOTS   = 8
