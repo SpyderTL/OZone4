@@ -48,3 +48,16 @@ echo "built build/kernel.img ($(stat -c %s build/kernel.img) bytes)"
     build/rpi/classes.o build/rpi/handlers.o build/rpi/pi_classes.o
 "$ARM_BIN/arm-none-eabi-objcopy" -O binary build/kernel-qemu.elf build/kernel-qemu.img
 echo "built build/kernel-qemu.img ($(stat -c %s build/kernel-qemu.img) bytes)"
+
+# Raspberry Pi 4 (BCM2711, Cortex-A72 AArch64) raw kernel loaded at 0x80000.
+AARCH64_BIN="${AARCH64_BIN:-$HOME/AppData/Local/ozone4-tools/aarch64/xpack-aarch64-none-elf-gcc-13.2.1-1.1/bin}"
+mkdir -p build/rpi4
+rm -f build/rpi4/*.o build/kernel8.elf build/kernel8.img
+for f in platform usb core classes handlers pi4_classes; do
+    "$AARCH64_BIN/aarch64-none-elf-as" -I src/rpi4 -o "build/rpi4/$f.o" "src/rpi4/$f.s"
+done
+"$AARCH64_BIN/aarch64-none-elf-ld" -T src/rpi4/kernel8.ld -o build/kernel8.elf \
+    build/rpi4/platform.o build/rpi4/usb.o build/rpi4/core.o \
+    build/rpi4/classes.o build/rpi4/handlers.o build/rpi4/pi4_classes.o
+"$AARCH64_BIN/aarch64-none-elf-objcopy" -O binary build/kernel8.elf build/kernel8.img
+echo "built build/kernel8.img ($(stat -c %s build/kernel8.img) bytes)"
