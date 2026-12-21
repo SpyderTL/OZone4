@@ -2976,10 +2976,29 @@ rr_delay_x:
         bne rr_delay_y
         rts
 
-rrnet_initialize:
+network_initialize_object:
+        lda device_network_object
+        ora device_network_object+1
+        bne network_initialize_object_done
+        lda #<network_device_descriptor
+        sta zpPtr
+        lda #>network_device_descriptor
+        sta zpPtr+1
+        lda #8
+        sta zpE
         lda #0
-        sta rrnet_present
-        sta rrnet_promisc
+        sta zpE+1
+        lda #<rrnetdevice_class
+        ldx #>rrnetdevice_class
+        jsr new_object_span
+        lda zpResult
+        sta device_network_object
+        lda zpResult+1
+        sta device_network_object+1
+network_initialize_object_done:
+        rts
+
+rrnet_initialize:
         lda $de01
         ora #1
         sta $de01
@@ -2989,14 +3008,20 @@ rrnet_initialize:
         jsr rr_read_word
         lda D2
         cmp #$0e
-        beq rrnet_init_id_lo_ok
-        jmp rrnet_init_done
-rrnet_init_id_lo_ok:
+        beq :+
+        jmp rrnet_init_absent
+:
         lda D3
         cmp #$63
-        beq rrnet_init_id_ok
-        jmp rrnet_init_done
-rrnet_init_id_ok:
+        beq :+
+        jmp rrnet_init_absent
+:
+        lda rrnet_present
+        beq :+
+        jmp rrnet_init_present
+:
+        lda #0
+        sta rrnet_promisc
         lda #$14
         sta D0
         lda #$01
@@ -3088,27 +3113,25 @@ rrnet_init_mac_ready:
         jsr rr_write_word
         lda #1
         sta rrnet_present
-        lda #<network_device_descriptor
-        sta zpPtr
-        lda #>network_device_descriptor
-        sta zpPtr+1
-        lda #8
-        sta zpE
-        lda #0
-        sta zpE+1
-        lda #<rrnetdevice_class
-        ldx #>rrnetdevice_class
-        jsr new_object_span
-        lda zpResult
-        sta device_network_object
+rrnet_init_present:
+        jsr rrnet_set_network_table
+        rts
+rrnet_set_network_table:
+        lda device_network_object
         sta network_devices_table
-        lda zpResult+1
-        sta device_network_object+1
+        lda device_network_object+1
         sta network_devices_table+1
         lda #0
         sta network_devices_table+2
         sta network_devices_table+3
-rrnet_init_done:
+        rts
+rrnet_init_absent:
+        lda #0
+        sta rrnet_present
+        sta network_devices_table
+        sta network_devices_table+1
+        sta network_devices_table+2
+        sta network_devices_table+3
         rts
 
 ; D2/D2H = frame bytes, D3/D3H = length. Carry set on failure.
@@ -5509,6 +5532,7 @@ init_category_loop:
         cpx #14
         bne init_category_loop
         jsr storage_initialize_drives
+        jsr network_initialize_object
         jsr rrnet_initialize
 devices_initialize_done:
         rts
@@ -5525,6 +5549,7 @@ new_device:
 handler_system_get_devices:
         jsr devices_initialize
         jsr storage_scan_bus
+        jsr rrnet_initialize
         jsr append_network_device
         lda #<all_devices_table
         sta zpPtr
@@ -5602,6 +5627,7 @@ handler_system_get_audio_devices:
         jmp build_list
 handler_system_get_network_devices:
         jsr devices_initialize
+        jsr rrnet_initialize
         lda #<network_devices_table
         sta zpPtr
         lda #>network_devices_table
