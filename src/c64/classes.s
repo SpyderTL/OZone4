@@ -14,9 +14,10 @@
 .import networkdevice_class, rrnetdevice_class, network_class, networkconnection_class
 .import internetconnection_class, internetpacket_class, tcppacket_class
 .import udppacket_class, ipaddress_class, macaddress_class
-.import audio_device_class, sidaudiodevice_class
+.import audio_device_class, sidaudiodevice_class, processor_class
 .import handler_system_get_devices, handler_system_get_console_devices, handler_system_get_keyboard_devices, handler_system_get_clock_devices
 .import handler_system_get_storage_devices, handler_system_get_graphics_devices, handler_system_get_audio_devices, handler_system_get_network_devices
+.import handler_system_get_processors
 .export class_list, text_to_string, text_get_class, text_create, text_get_name, text_get_devices, text_get_network_devices, text_get_methods
 .import string_argument, integer_argument, integer_this_value, integer_result, print_bytes
 .export handler_string_upper, handler_string_lower, handler_string_reverse, handler_string_length
@@ -145,6 +146,7 @@ class_list:
         .word macaddress_class
         .word audio_device_class
         .word sidaudiodevice_class
+        .word processor_class
         .word 0
 
 ; ---------------------------------------------------------------
@@ -500,6 +502,9 @@ system_static_methods:
         .word text_get_devices
         .byte 10
         .word handler_system_get_devices
+        .word text_get_processors
+        .byte 13
+        .word handler_system_get_processors
         .word text_get_console_devices
         .byte 17
         .word handler_system_get_console_devices
@@ -526,6 +531,7 @@ text_shutdown: .byte "Shutdown"
 text_reset: .byte "Reset"
 text_get_platform: .byte "GetPlatform"
 text_get_devices: .byte "GetDevices"
+text_get_processors: .byte "GetProcessors"
 text_get_keyboard_devices: .byte "GetKeyboardDevices"
 text_get_clock_devices: .byte "GetClockDevices"
 text_get_storage_devices: .byte "GetStorageDevices"

@@ -25,7 +25,7 @@ truncate -s $((0x0810 - 0x0801 + 2)) build/ozone4.prg
 cat build/prg.bin >> build/ozone4.prg
 
 program_size=$(stat -c %s build/prg.bin)
-prg_capacity=$((0x7800 - 0x0810))
+prg_capacity=$((0x9a00 - 0x0810))
 echo "program: $program_size bytes, PRG free: $((prg_capacity - program_size)) bytes"
 echo "built build/ozone4.prg ($(stat -c %s build/ozone4.prg) bytes)"
 

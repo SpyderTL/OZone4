@@ -124,12 +124,12 @@ DATAEND     = $8000
 
 ; fixed buffers: in the PRG build, keep them clear of the code at $0810
 .ifdef PRG_BUILD
-HISTBUF     = $7800
-LINEBUF     = $7c00
+HISTBUF     = $9a00
+LINEBUF     = $9e00
 LINEMAX     = 127
-MSGBUF      = $7d00
+MSGBUF      = $9f00
 MSGSIZE     = 128
-DECBUF      = $7d80
+DECBUF      = $9f80
 GRAPH_SCREEN = $c000
 BITMAP      = $e000
 GRAPH_BANK  = $00

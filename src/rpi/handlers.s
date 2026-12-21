@@ -54,7 +54,8 @@
 .global h_storage_writeblock, h_storage_getpartitions, h_storage_getfilesystem
 .global h_clock_ticks
 .global h_system_shutdown, h_system_reset, h_system_getplatform
-.global h_system_getdevices, h_system_getconsole, h_system_getkeyboard
+.global h_system_getdevices, h_system_getprocessors, h_processor_getindex, h_processor_tostring
+.global h_system_getconsole, h_system_getkeyboard
 .global h_system_getclock, h_system_getstorage, h_system_getgraphics
 .global h_system_getaudio, h_system_getnetwork
 .global print_result, print_bytes_raw, is_array_obj, sdivmod
@@ -1487,6 +1488,31 @@ h_system_getdevices:
         mov     r0, #0
         mov     r1, #0
         b       build_device_list
+h_system_getprocessors:
+        push    {r4-r6, lr}
+        mov     r0, #8
+        bl      make_list
+        mov     r4, r0
+        mov     r5, #0
+1:      cmp     r5, #1
+        bhs     2f
+        mov     r0, r5
+        bl      make_processor_obj
+        mov     r1, r0
+        mov     r0, r4
+        bl      list_add
+        add     r5, r5, #1
+        b       1b
+2:      mov     r0, r4
+        pop     {r4-r6, pc}
+h_processor_getindex:
+        ldr     r0, [r0, #OBJ_DATA]
+        ldr     r0, [r0]
+        b       make_int16
+h_processor_tostring:
+        ldr     r0, =txt_processor_name
+        mov     r1, #12
+        b       make_string
 h_system_getconsole:
         ldr     r0, =kd_console
         mov     r1, #7
@@ -1527,6 +1553,7 @@ txt_null:          .ascii "null"
 txt_no_sd:         .asciz "No SD card in slot"
 txt_no_fs:         .asciz "No file system"
 txt_platform:      .ascii "Raspberry Pi 1 Model A"
+txt_processor_name: .ascii "ARM1176JZF-S"
 kd_console:        .ascii "console"
 kd_keyboard:       .ascii "keyboard"
 kd_clock_k:        .ascii "clock"

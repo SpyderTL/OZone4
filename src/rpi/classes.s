@@ -28,7 +28,7 @@
 
 .section .text
 .global classes_initialize, build_device_list
-.global make_usb_device_obj, make_method_obj
+.global make_usb_device_obj, make_method_obj, make_processor_obj
 .global dev_console_obj, dev_clock_obj, dev_storage_obj
 .global dev_gfx_obj, dev_usbctrl_obj, dev_console_renderer_obj
 .global dev_gfx_renderer_obj
@@ -63,6 +63,20 @@ classes_initialize:
         str     r1, [r0, #OBJ_AUX]
         ldr     r1, =bool_false_obj
         str     r0, [r1]
+        pop     {r4-r6, pc}
+.ltorg
+
+@ r0 = index.  Returns r0 = new Processor object.
+make_processor_obj:
+        push    {r4-r6, lr}
+        mov     r4, r0
+        mov     r0, #8
+        bl      data_alloc
+        str     r4, [r0]
+        mov     r1, r0
+        mov     r2, #8
+        ldr     r0, =processor_class
+        bl      make_object_span
         pop     {r4-r6, pc}
 .ltorg
 
@@ -247,7 +261,7 @@ bytes_equal:
 .global list_class, objectlist_class, boolean_class, bytearray_class
 .global device_class, storagedevice_class, removablestorage_class
 .global partition_class, filesystem_class, fatfilesystem_class
-.global folder_class, file_class, null_class, clock_class
+.global folder_class, file_class, null_class, clock_class, processor_class
 .global dev_console_obj, dev_clock_obj, dev_storage_obj
 .global dev_gfx_obj, dev_usbctrl_obj
 .global dev_console_renderer_obj, dev_gfx_renderer_obj
@@ -298,6 +312,8 @@ null_class:
         .word   cn_Null, 4, 0, null_imeth, null_smeth, 0, 0, 0
 clock_class:
         .word   cn_Clock, 5, 0, 0, clock_smeth, 0, 0, 0
+processor_class:
+        .word   cn_Processor, 9, 0, processor_imeth, 0, 0, 0, 0
 
 .section .rodata
 .balign 4
@@ -309,7 +325,7 @@ class_list:
         .word bytearray_class, device_class, storagedevice_class
         .word removablestorage_class, partition_class, filesystem_class
         .word fatfilesystem_class, folder_class, file_class, null_class
-        .word clock_class
+        .word clock_class, processor_class
         .word graphicsdevice_class, rpi_graphicsdevice_class, displaymode_class
         .word renderer_class, rpi_renderer_class, consolerenderer_class
         .word image_class, imagerenderer_class
@@ -376,6 +392,7 @@ system_smeth:
         MENT n_Reset, 5, h_system_reset
         MENT n_GetPlatform, 11, h_system_getplatform
         MENT n_GetDevices, 10, h_system_getdevices
+        MENT n_GetProcessors, 13, h_system_getprocessors
         MENT n_GetConsoleDevices, 17, h_system_getconsole
         MENT n_GetKeyboardDevices, 18, h_system_getkeyboard
         MENT n_GetClockDevices, 15, h_system_getclock
@@ -501,6 +518,11 @@ null_smeth:
 clock_smeth:
         MENT n_Ticks, 5, h_clock_ticks
         .word 0, 0, 0
+processor_imeth:
+        MENT n_GetIndex, 8, h_processor_getindex
+        MENT n_ToString, 8, h_processor_tostring
+        MENT n_GetClass, 8, h_get_class
+        .word 0, 0, 0
 
 @ ---------------------------------------------------------------
 @ Class and method names.
@@ -527,6 +549,7 @@ cn_Folder:      .ascii "Folder"
 cn_File:        .ascii "File"
 cn_Null:        .ascii "Null"
 cn_Clock:       .ascii "Clock"
+cn_Processor:   .ascii "Processor"
 
 .global kd_keyboard, kd_usb, nm_usb_device, nm_usb_keyboard, nm_usb_hub
 .global n_ToString, n_GetClass, n_Create, n_Get
@@ -576,6 +599,7 @@ n_Shutdown:     .ascii "Shutdown"
 n_Reset:        .ascii "Reset"
 n_GetPlatform:  .ascii "GetPlatform"
 n_GetDevices:   .ascii "GetDevices"
+n_GetProcessors: .ascii "GetProcessors"
 n_GetConsoleDevices: .ascii "GetConsoleDevices"
 n_GetKeyboardDevices: .ascii "GetKeyboardDevices"
 n_GetClockDevices: .ascii "GetClockDevices"

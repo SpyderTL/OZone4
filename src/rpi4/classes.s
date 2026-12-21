@@ -11,7 +11,7 @@
 
 .text
 .global classes_initialize, build_device_list
-.global make_method_obj, make_device_obj, make_usb_device_obj
+.global make_method_obj, make_device_obj, make_usb_device_obj, make_processor_obj
 .global dev_console_obj, dev_clock_obj, dev_storage_obj
 .global dev_gfx_obj, dev_usbctrl_obj, dev_console_renderer_obj
 .global dev_gfx_renderer_obj
@@ -53,6 +53,19 @@ make_method_obj:
         mov     x2, #ME_SIZE
         bl      make_object_span
         EPILOG
+
+// x0 = index.  Returns x0 = new Processor object.
+make_processor_obj:
+        SAVE_ALL
+        mov     x19, x0
+        mov     x0, #8
+        bl      data_alloc
+        str     x19, [x0]
+        mov     x1, x0
+        mov     x2, #8
+        ldr     x0, =processor_class
+        bl      make_object_span
+        RESTORE_ALL
 
 // x0 = class, x1 = name ptr, x2 = name len, x3 = kind ptr, x4 = kind len.
 // Returns x0 = new device object.
@@ -225,7 +238,7 @@ bytes_equal:
 .global list_class, objectlist_class, boolean_class, bytearray_class
 .global device_class, storagedevice_class, removablestorage_class
 .global partition_class, filesystem_class, fatfilesystem_class
-.global folder_class, file_class, null_class, clock_class
+.global folder_class, file_class, null_class, clock_class, processor_class
 
 string_class:
         .quad   cn_String, 6, 0, string_imeth, string_smeth, 0, 0
@@ -273,6 +286,8 @@ null_class:
         .quad   cn_Null, 4, 0, null_imeth, null_smeth, 0, 0
 clock_class:
         .quad   cn_Clock, 5, 0, 0, clock_smeth, 0, 0
+processor_class:
+        .quad   cn_Processor, 9, 0, processor_imeth, 0, 0, 0
 
 .section .rodata
 .balign 8
@@ -284,7 +299,7 @@ class_list:
         .quad bytearray_class, device_class, storagedevice_class
         .quad removablestorage_class, partition_class, filesystem_class
         .quad fatfilesystem_class, folder_class, file_class, null_class
-        .quad clock_class
+        .quad clock_class, processor_class
         .quad graphicsdevice_class, rpi_graphicsdevice_class, displaymode_class
         .quad renderer_class, rpi_renderer_class, consolerenderer_class
         .quad image_class, imagerenderer_class
@@ -351,6 +366,7 @@ system_smeth:
         MENT n_Reset, 5, h_system_reset
         MENT n_GetPlatform, 11, h_system_getplatform
         MENT n_GetDevices, 10, h_system_getdevices
+        MENT n_GetProcessors, 13, h_system_getprocessors
         MENT n_GetConsoleDevices, 17, h_system_getconsole
         MENT n_GetKeyboardDevices, 18, h_system_getkeyboard
         MENT n_GetClockDevices, 15, h_system_getclock
@@ -476,6 +492,11 @@ null_smeth:
 clock_smeth:
         MENT n_Ticks, 5, h_clock_ticks
         .quad 0, 0, 0
+processor_imeth:
+        MENT n_GetIndex, 8, h_processor_getindex
+        MENT n_ToString, 8, h_processor_tostring
+        MENT n_GetClass, 8, h_get_class
+        .quad 0, 0, 0
 
 // ---------------------------------------------------------------
 // Class and method names.
@@ -502,6 +523,7 @@ cn_Folder:      .ascii "Folder"
 cn_File:        .ascii "File"
 cn_Null:        .ascii "Null"
 cn_Clock:       .ascii "Clock"
+cn_Processor:   .ascii "Processor"
 
 .global kd_keyboard, kd_usb, nm_usb_device, nm_usb_keyboard, nm_usb_hub
 .global n_ToString, n_GetClass, n_Create, n_Get
@@ -552,6 +574,7 @@ n_Shutdown:     .ascii "Shutdown"
 n_Reset:        .ascii "Reset"
 n_GetPlatform:  .ascii "GetPlatform"
 n_GetDevices:   .ascii "GetDevices"
+n_GetProcessors: .ascii "GetProcessors"
 n_GetConsoleDevices: .ascii "GetConsoleDevices"
 n_GetKeyboardDevices: .ascii "GetKeyboardDevices"
 n_GetClockDevices: .ascii "GetClockDevices"

@@ -76,9 +76,10 @@ V7       = $ae
 .export networkdevice_class, rrnetdevice_class, network_class, networkconnection_class
 .export internetconnection_class, internetpacket_class, tcppacket_class
 .export udppacket_class, ipaddress_class, macaddress_class, null_class, null_object
-.export audio_device_class, sidaudiodevice_class
+.export audio_device_class, sidaudiodevice_class, processor_class
 .export handler_system_get_devices, handler_system_get_console_devices, handler_system_get_keyboard_devices, handler_system_get_clock_devices
 .export handler_system_get_storage_devices, handler_system_get_graphics_devices, handler_system_get_audio_devices, handler_system_get_network_devices
+.export handler_system_get_processors
 .export devices_initialize, make_object_list, disable_graphics
 .export iec_send_command_byte, iec_release_bus, iec_delay_short, iec_wait_ack, iec_wait_clock_low, return_this
 .export string_argument, integer_argument, integer_this_value, integer_result, print_bytes
@@ -5326,6 +5327,28 @@ image_renderer_fail:
 
 ; audio classes
 .segment "EXTRA2"
+processor_class:
+        .word text_processor
+        .byte 9, 0
+        .word 0
+        .word processor_instance_methods
+        .word 0
+        .word 0, 0, 0
+processor_instance_methods:
+        .word text_get_index
+        .byte 8
+        .word handler_processor_get_index
+        .word text_to_string
+        .byte 8
+        .word handler_processor_to_string
+        .word text_get_class
+        .byte 8
+        .word handler_get_class
+        .word 0
+text_processor: .byte "Processor"
+text_processor_name: .byte "MOS 6510"
+
+; audio classes
 audio_device_class:
         .word text_audio_device
         .byte 11, 0
@@ -5359,6 +5382,7 @@ text_play: .byte "Play"
 text_stop: .byte "Stop"
 name_sid: .byte "MOS 6581"
 name_kind_audio: .byte "audio"
+processor_data: .word 0
 
 ; ---------------------------------------------------------------
 ; device objects and System.Get*Devices
@@ -5372,6 +5396,7 @@ device_partition_object:  .res 2
 device_mode_object:      .res 2
 device_file_system_object:  .res 2
 device_renderer_object:    .res 2
+processor_devices_table: .res 4
 boolean_true_object: .res 2
 boolean_false_object:.res 2
 storage_devices_table:   .res 10
@@ -5509,6 +5534,25 @@ init_device_loop:
         inx
         cpx #16
         bne init_device_loop
+        ; processor object
+        lda #<processor_data
+        sta zpPtr
+        lda #>processor_data
+        sta zpPtr+1
+        lda #2
+        sta zpE
+        lda #0
+        sta zpE+1
+        lda #<processor_class
+        ldx #>processor_class
+        jsr new_object_span
+        lda zpResult
+        sta processor_devices_table
+        lda zpResult+1
+        sta processor_devices_table+1
+        lda #0
+        sta processor_devices_table+2
+        sta processor_devices_table+3
         ; one-device category tables, in object slot order 0..5
         ldx #0
         ldy #0
@@ -5865,6 +5909,27 @@ build_all_devices_network_done:
 build_all_devices_oom:
         jmp error_out_of_memory
 
+handler_processor_to_string:
+        lda #<text_processor_name
+        sta zpA
+        lda #>text_processor_name
+        sta zpA+1
+        lda #8
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        jmp make_string
+
+handler_processor_get_index:
+        jsr span_get_this
+        ldy #0
+        lda (zpA),y
+        sta zpE
+        iny
+        lda (zpA),y
+        sta zpE+1
+        jmp integer_result
+
 table_advance:
         lda zpPtr
         clc
@@ -5905,6 +5970,13 @@ append_audio_pointers_skip:
         bne append_audio_pointers_loop
         rts
 
+handler_system_get_processors:
+        jsr devices_initialize
+        lda #<processor_devices_table
+        sta zpPtr
+        lda #>processor_devices_table
+        sta zpPtr+1
+        jmp build_list
 handler_system_get_console_devices:
         jsr devices_initialize
         lda #<console_devices_table
