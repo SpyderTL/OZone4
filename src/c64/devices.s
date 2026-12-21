@@ -323,9 +323,14 @@ print_object:
         sta zpArrPtr
         lda zpA+1
         sta zpArrPtr+1
-        lda #0
+        lda zpCount
         sta zpArrLen
+        lda zpCount+1
+        sta zpArrLen+1
 print_object_bytes_loop:
+        lda zpArrLen
+        ora zpArrLen+1
+        beq print_object_bytes_done
         ldy #0
         lda (zpArrPtr),y
         sta zpA
@@ -339,8 +344,13 @@ print_object_bytes_loop:
         bne :+
         inc zpArrPtr+1
 :
-        inc zpArrLen
-        bne print_object_bytes_loop
+        lda zpArrLen
+        bne :+
+        dec zpArrLen+1
+:
+        dec zpArrLen
+        jmp print_object_bytes_loop
+print_object_bytes_done:
         sec
         rts
 print_object_scalar:
