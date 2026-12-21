@@ -1,18 +1,20 @@
 ; OZone4 - C64 16K cartridge boot.
 ; The KERNAL finds "CBM80" at $8004 and jumps through $8000.
-; This stub copies the operating system image and code segments to RAM.
+; This stub decompresses the operating system image to RAM.
 
 .setcpu "6502"
 
 PAYLOAD     = $4000
-EXTRA       = $c000
-EXTRA2      = $1400
-LOW         = $0c00
-BLOCK       = $0200
 
-src         = $fb
-dst         = $fd
-cnt         = $f7
+; tables are stored uncompressed at the beginning of the ROM
+tblptr      = $c0
+dsrc        = $c2
+drem        = $c4
+ddst        = $c6
+dmatch      = $c8
+dlen        = $ca
+doff        = $cc
+dctok       = $ce
 
 .segment "CART"
 
@@ -22,70 +24,175 @@ cnt         = $f7
 
 cartridge_boot:
         sei
-        lda #<payload_start
-        sta src
-        lda #>payload_start
-        sta src+1
-        ldx #0
-copy_next:
-        lda copy_table,x
-        sta dst
-        lda copy_table+1,x
-        sta dst+1
-        lda copy_table+2,x
-        sta cnt
-        lda copy_table+3,x
-        sta cnt+1
-        jsr copy
+        lda #<pack_table
+        sta tblptr
+        lda #>pack_table
+        sta tblptr+1
+        ldx #5
+seg_loop:
+        ldy #0
+        lda (tblptr),y
+        sta ddst
+        iny
+        lda (tblptr),y
+        sta ddst+1
+        iny
+        lda (tblptr),y
+        sta dsrc
+        iny
+        lda (tblptr),y
+        sta dsrc+1
+        iny
+        lda (tblptr),y
+        sta drem
+        iny
+        lda (tblptr),y
+        sta drem+1
         txa
-        clc
-        adc #4
+        pha
+        jsr decompress
+        pla
         tax
-        cpx #20
-        bne copy_next
+        lda tblptr
+        clc
+        adc #6
+        sta tblptr
+        bcc :+
+        inc tblptr+1
+:
+        dex
+        bne seg_loop
         jmp PAYLOAD
 
-copy:
+; Read one compressed byte from (dsrc) and decrement drem.
+dc_get:
         ldy #0
-        lda (src),y
-        sta (dst),y
-        inc src
+        lda (dsrc),y
+        inc dsrc
         bne :+
-        inc src+1
-:       inc dst
+        inc dsrc+1
+:
+        ldx drem
         bne :+
-        inc dst+1
-:       lda cnt
+        dec drem+1
+:
+        dec drem
+        rts
+
+decompress:
+next_seq:
+        jsr dc_get
+        sta dctok
+        lsr a
+        lsr a
+        lsr a
+        lsr a
+        sta dlen
+        lda #0
+        sta dlen+1
+        lda dctok
+        lsr a
+        lsr a
+        lsr a
+        lsr a
+        cmp #15
+        bne lit_copy_check
+lit_ext_loop:
+        jsr dc_get
+        pha
+        clc
+        adc dlen
+        sta dlen
+        bcc :+
+        inc dlen+1
+:
+        pla
+        cmp #255
+        beq lit_ext_loop
+lit_copy_check:
+        lda dlen
+        ora dlen+1
+        beq lit_done
+lit_copy_loop:
+        jsr dc_get
+        ldy #0
+        sta (ddst),y
+        inc ddst
         bne :+
-        dec cnt+1
-:       dec cnt
-        lda cnt
-        ora cnt+1
-        bne copy
+        inc ddst+1
+:
+        lda dlen
+        bne :+
+        dec dlen+1
+:
+        dec dlen
+        lda dlen
+        ora dlen+1
+        bne lit_copy_loop
+lit_done:
+        lda drem
+        ora drem+1
+        beq decompress_done
+        jsr dc_get
+        sta doff
+        jsr dc_get
+        sta doff+1
+        lda dctok
+        and #$0f
+        clc
+        adc #4
+        sta dlen
+        lda #0
+        sta dlen+1
+        lda dctok
+        and #$0f
+        cmp #15
+        bne match_start
+match_ext_loop:
+        jsr dc_get
+        pha
+        clc
+        adc dlen
+        sta dlen
+        bcc :+
+        inc dlen+1
+:
+        pla
+        cmp #255
+        beq match_ext_loop
+match_start:
+        sec
+        lda ddst
+        sbc doff
+        sta dmatch
+        lda ddst+1
+        sbc doff+1
+        sta dmatch+1
+match_loop:
+        ldy #0
+        lda (dmatch),y
+        sta (ddst),y
+        inc dmatch
+        bne :+
+        inc dmatch+1
+:
+        inc ddst
+        bne :+
+        inc ddst+1
+:
+        lda dlen
+        bne :+
+        dec dlen+1
+:
+        dec dlen
+        lda dlen
+        ora dlen+1
+        bne match_loop
+        jmp next_seq
+decompress_done:
         rts
 
 cartridge_warm:
         rti
 
-copy_table:
-        .word PAYLOAD, payload_end-payload_start
-        .word EXTRA, extra_end-extra_start
-        .word EXTRA2, extra2_end-extra2_start
-        .word LOW, low_end-low_start
-        .word BLOCK, block_end-block_start
-
-payload_start:
-        .incbin "build/payload.bin"
-payload_end:
-extra_start:
-        .incbin "build/extra.bin"
-extra_end:
-extra2_start:
-        .incbin "build/extra2.bin"
-extra2_end:
-low_start:
-        .incbin "build/low.bin"
-low_end:
-block_start:
-        .incbin "build/block.bin"
-block_end:
+.include "build/pack.inc"

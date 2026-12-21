@@ -10,7 +10,8 @@
 .import graphicsdevice_class, vic2graphicsdevice_class, displaymode_class
 .import renderer_class, vic2renderer_class, consolerenderer_class
 .import image_class, imagerenderer_class
-.import networkdevice_class, network_class, networkconnection_class
+.import null_class
+.import networkdevice_class, rrnetdevice_class, network_class, networkconnection_class
 .import internetconnection_class, internetpacket_class, tcppacket_class
 .import udppacket_class, ipaddress_class
 .import audio_device_class, sidaudiodevice_class
@@ -129,7 +130,9 @@ class_list:
         .word consolerenderer_class
         .word image_class
         .word imagerenderer_class
+        .word null_class
         .word networkdevice_class
+        .word rrnetdevice_class
         .word network_class
         .word networkconnection_class
         .word internetconnection_class

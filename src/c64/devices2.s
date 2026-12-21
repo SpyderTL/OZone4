@@ -73,9 +73,9 @@ V7       = $ae
 .export graphicsdevice_class, vic2graphicsdevice_class, displaymode_class
 .export renderer_class, vic2renderer_class, consolerenderer_class
 .export image_class, imagerenderer_class
-.export networkdevice_class, network_class, networkconnection_class
+.export networkdevice_class, rrnetdevice_class, network_class, networkconnection_class
 .export internetconnection_class, internetpacket_class, tcppacket_class
-.export udppacket_class, ipaddress_class
+.export udppacket_class, ipaddress_class, null_class, null_object
 .export audio_device_class, sidaudiodevice_class
 .export handler_system_get_devices, handler_system_get_console_devices, handler_system_get_keyboard_devices, handler_system_get_clock_devices
 .export handler_system_get_storage_devices, handler_system_get_graphics_devices, handler_system_get_audio_devices, handler_system_get_network_devices
@@ -338,14 +338,25 @@ bytearray_instance_methods:
         .word text_get_size
         .byte 7
         .word handler_string_length
+        .word text_get
+        .byte 3
+        .word handler_bytearray_get
+        .word text_set
+        .byte 3
+        .word handler_bytearray_set
         .word 0
 bytearray_class:
         .word text_byte_array
         .byte 9, 0
         .word array_class
         .word bytearray_instance_methods
-        .word 0
+        .word bytearray_static_methods
         .word 0, 0, 0
+bytearray_static_methods:
+        .word text_create
+        .byte 6
+        .word handler_bytearray_create
+        .word 0
 
 object_list_instance_methods:
         .word text_get
@@ -1423,8 +1434,57 @@ string_mode_error_2: .byte "x", 0
 string_mode_error_3: .byte " with ", 0
 string_mode_error_4: .byte " colors is not available", 0
 
+.segment "EXTRA2"
 ; ---------------------------------------------------------------
-; network classes (C64 has no network hardware; methods still exist)
+; network classes and RR-Net CS8900A driver
+null_class:
+        .word text_null
+        .byte 4, 0
+        .word 0
+        .word null_instance_methods
+        .word null_static_methods
+        .word 0, 0, 0
+null_object:
+        .word null_class
+        .word 0, 0
+        .res 10, 0
+null_instance_methods:
+        .word text_to_string
+        .byte 8
+        .word handler_null_to_string
+        .word text_get_class
+        .byte 8
+        .word handler_get_class
+        .word 0
+null_static_methods:
+        .word text_value
+        .byte 5
+        .word handler_null_value
+        .word 0
+handler_null_to_string:
+        lda #<string_null_text
+        sta zpA
+        lda #>string_null_text
+        sta zpA+1
+        lda #4
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        jmp make_string
+handler_null_value:
+        lda #<null_object
+        sta zpResult
+        lda #>null_object
+        sta zpResult+1
+        rts
+
+rrnetdevice_class:
+        .word text_rrnet_device
+        .byte 18, 0
+        .word networkdevice_class
+        .word instance_methods_empty
+        .word 0
+        .word 0, 0, 0
 networkdevice_class:
         .word text_network_device
         .byte 13, 0
@@ -1485,47 +1545,56 @@ ipaddress_class:
 network_device_instance_methods:
         .word text_get_hardware_address
         .byte 18
-        .word handler_not_supported
+        .word handler_networkdevice_get_hardware_address
         .word text_get_networks
         .byte 11
-        .word handler_not_supported
+        .word handler_networkdevice_get_networks
         .word text_connect
         .byte 7
-        .word handler_not_supported
+        .word handler_networkdevice_connect
         .word text_enable_promiscuous
         .byte 21
-        .word handler_not_supported
+        .word handler_networkdevice_enable_promisc
         .word text_disable_promiscuous
         .byte 22
-        .word handler_not_supported
+        .word handler_networkdevice_disable_promisc
         .word 0
 network_instance_methods:
         .word text_get_name
         .byte 7
-        .word handler_no_disk
+        .word handler_device_get_name
         .word text_get_signal
         .byte 17
-        .word handler_not_supported
+        .word handler_network_get_signal
         .word text_get_virtual_network
         .byte 19
-        .word handler_not_supported
+        .word handler_network_get_virtual_id
         .word text_to_string
         .byte 8
-        .word handler_object_class_to_string
+        .word handler_device_get_name
+        .word text_get_class
+        .byte 8
+        .word handler_get_class
         .word 0
 network_connection_instance_methods:
         .word text_send
         .byte 4
-        .word handler_not_supported
+        .word handler_network_connection_send
         .word text_receive
         .byte 7
-        .word handler_not_supported
+        .word handler_network_connection_receive
         .word text_close
         .byte 5
-        .word return_this
+        .word handler_network_connection_close
         .word text_get_internet_connection
         .byte 21
-        .word handler_not_supported
+        .word handler_network_connection_get_internet
+        .word text_to_string
+        .byte 8
+        .word handler_network_connection_to_string
+        .word text_get_class
+        .byte 8
+        .word handler_get_class
         .word 0
 internet_connection_instance_methods:
         .word text_get_ip4
@@ -1549,56 +1618,68 @@ internet_connection_instance_methods:
         .word text_get_address
         .byte 10
         .word handler_not_supported
+        .word text_to_string
+        .byte 8
+        .word handler_internetconnection_to_string
+        .word text_get_class
+        .byte 8
+        .word handler_get_class
         .word 0
 internet_packet_instance_methods:
         .word text_get_source
         .byte 16
-        .word handler_not_supported
+        .word handler_packet_get_source
         .word text_get_destination
         .byte 21
-        .word handler_not_supported
+        .word handler_packet_get_destination
         .word text_get_data
         .byte 7
-        .word handler_not_supported
+        .word handler_packet_get_data
+        .word text_to_string
+        .byte 8
+        .word handler_internet_packet_to_string
+        .word text_get_class
+        .byte 8
+        .word handler_get_class
         .word 0
 internet_packet_static_methods:
         .word text_create
         .byte 6
-        .word handler_not_supported
+        .word handler_internet_packet_create
         .word 0
 tcp_packet_instance_methods:
         .word text_get_source_port
         .byte 13
-        .word handler_not_supported
+        .word handler_packet_get_source_port
         .word text_get_destination_port
         .byte 18
-        .word handler_not_supported
+        .word handler_packet_get_destination_port
         .word 0
 tcp_packet_static_methods:
         .word text_create
         .byte 6
-        .word handler_not_supported
+        .word handler_tcp_packet_create
         .word 0
 udp_packet_instance_methods:
         .word text_get_source_port
-        .byte 12
-        .word handler_not_supported
+        .byte 13
+        .word handler_packet_get_source_port
         .word text_get_destination_port
-        .byte 15
-        .word handler_not_supported
+        .byte 18
+        .word handler_packet_get_destination_port
         .word 0
 udp_packet_static_methods:
         .word text_create
         .byte 6
-        .word handler_not_supported
+        .word handler_udp_packet_create
         .word 0
 ip_address_instance_methods:
         .word text_to_string
         .byte 8
-        .word handler_not_supported
+        .word handler_ipaddress_to_string
         .word text_get_bytes
         .byte 8
-        .word handler_not_supported
+        .word handler_ipaddress_get_bytes
         .word text_get_class
         .byte 8
         .word handler_get_class
@@ -1606,7 +1687,7 @@ ip_address_instance_methods:
 ip_address_static_methods:
         .word text_create
         .byte 6
-        .word handler_not_supported
+        .word handler_ipaddress_create
         .word 0
 
 text_network_device = text_get_network_devices + 3
@@ -1637,6 +1718,1391 @@ text_get_data: .byte "GetData"
 text_get_source_port: .byte "GetSourcePort"
 text_get_destination_port: .byte "GetDestinationPort"
 text_get_bytes: .byte "GetBytes"
+text_rrnet_device: .byte "RrNetNetworkDevice"
+text_null: .byte "Null"
+text_value: .byte "Value"
+string_null_text: .byte "null"
+string_network_connection_text: .byte "network connection"
+string_internet_connection_text: .byte "internet connection"
+string_ip_len: .byte "IP address must be 4 or 6 bytes", 0
+string_data_big: .byte "Packet data is too large", 0
+string_unknown_network: .byte "Network is not available", 0
+string_bad_password: .byte "Invalid password", 0
+string_connection_closed: .byte "Connection is closed", 0
+string_send_failed: .byte "Network send failed", 0
+string_no_internet: .byte "No internet connection", 0
+hex_digits: .byte "0123456789ABCDEF"
+default_mac: .byte $28, $cd, $4c, $ff, $fb, $ff
+name_kind_network: .byte "network"
+name_rrnet: .byte "RR-Net Ethernet"
+network_device_descriptor:
+        .word name_rrnet
+        .byte 15, 0
+        .word name_kind_network
+        .byte 7, 0
+name_network: .byte "Ethernet"
+network_data:
+        .word name_network
+        .byte 8, 100
+        .word 0
+
+; ---------------------------------------------------------------
+; network helpers
+argument_object:
+        jsr argument_at
+        bcc argument_object_ok
+        jsr error_argument_missing
+        sec
+        rts
+argument_object_ok:
+        clc
+        rts
+
+arg_has_class:
+        sta zpC
+        stx zpC+1
+        ldy #OBJ_CLASS
+        lda (zpArg),y
+        cmp zpC
+        bne arg_has_class_no
+        iny
+        lda (zpArg),y
+        cmp zpC+1
+        bne arg_has_class_no
+        clc
+        rts
+arg_has_class_no:
+        sec
+        rts
+
+check_ip_arg:
+        jsr argument_object
+        bcs check_ip_arg_ret
+        lda #<ipaddress_class
+        ldx #>ipaddress_class
+        jsr arg_has_class
+        bcs check_ip_arg_bad
+        ldy #OBJ_LEN
+        lda (zpArg),y
+        cmp #4
+        beq check_ip_arg_ok
+        cmp #6
+        beq check_ip_arg_ok
+check_ip_arg_bad:
+        jsr error_argument_type
+        sec
+        rts
+check_ip_arg_ok:
+        clc
+check_ip_arg_ret:
+        rts
+
+check_bytearray_arg:
+        jsr argument_object
+        bcs check_bytearray_ret
+        lda #<bytearray_class
+        ldx #>bytearray_class
+        jsr arg_has_class
+        bcs check_bytearray_bad
+        ldy #OBJ_LEN
+        lda (zpArg),y
+        sta D3
+        iny
+        lda (zpArg),y
+        sta D3H
+        cmp #$ff
+        bcc check_bytearray_ok
+        lda D3
+        cmp #$e4
+        bcc check_bytearray_ok
+check_bytearray_big:
+        lda #<string_data_big
+        ldx #>string_data_big
+        jsr error_message
+        sec
+        rts
+check_bytearray_bad:
+        jsr error_argument_type
+        sec
+        rts
+check_bytearray_ok:
+        clc
+check_bytearray_ret:
+        rts
+
+check_port_arg:
+        jsr argument_object
+        bcs check_port_ret
+        jsr integer_convert
+        bcs check_port_ret
+        lda zpF+1
+        bmi check_port_bad
+        clc
+        rts
+check_port_bad:
+        jsr error_index_range
+        sec
+check_port_ret:
+        rts
+
+make_bytearray_copy:
+        lda zpA
+        sta D2
+        lda zpA+1
+        sta D2H
+        lda zpCount
+        sta D3
+        lda zpCount+1
+        sta D3H
+        jsr allocate_bytes
+        bcs make_bytearray_oom
+        lda zpC
+        sta D4
+        lda zpC+1
+        sta D4H
+        lda D2
+        sta zpA
+        lda D2H
+        sta zpA+1
+        lda D4
+        sta zpPtr
+        lda D4H
+        sta zpPtr+1
+        lda D3
+        sta zpCount
+        lda D3H
+        sta zpCount+1
+        jsr memory_copy
+        lda D4
+        sta zpPtr
+        lda D4H
+        sta zpPtr+1
+        lda D3
+        sta zpE
+        lda D3H
+        sta zpE+1
+        lda #<bytearray_class
+        ldx #>bytearray_class
+        jmp new_object_span
+make_bytearray_oom:
+        jmp error_out_of_memory
+
+; D2/D2H = address bytes, D3 = length (4 or 6), appends text to message buffer.
+append_ip_bytes:
+        lda D3
+        cmp #4
+        beq append_ip_v4
+        cmp #6
+        beq append_ip_v6
+        rts
+append_ip_v4:
+        lda D2
+        sta D4
+        lda D2H
+        sta D4H
+        lda #4
+        sta D5
+append_ip_v4_loop:
+        lda D4
+        sta zpPtr
+        lda D4H
+        sta zpPtr+1
+        ldy #0
+        lda (zpPtr),y
+        sta zpA
+        lda #0
+        sta zpA+1
+        jsr integer16_to_decimal
+        lda zpCount
+        sta zpD
+        jsr message_add_memory
+        inc D4
+        bne :+
+        inc D4H
+:
+        dec D5
+        beq append_ip_ret
+        lda #'.'
+        jsr message_add_character
+        jmp append_ip_v4_loop
+append_ip_v6:
+        lda D2
+        sta D4
+        lda D2H
+        sta D4H
+        lda #6
+        sta D5
+append_ip_v6_loop:
+        lda D4
+        sta zpPtr
+        lda D4H
+        sta zpPtr+1
+        ldy #0
+        lda (zpPtr),y
+        pha
+        lsr a
+        lsr a
+        lsr a
+        lsr a
+        tax
+        lda hex_digits,x
+        jsr message_add_character
+        pla
+        and #$0f
+        tax
+        lda hex_digits,x
+        jsr message_add_character
+        inc D4
+        bne :+
+        inc D4H
+:
+        dec D5
+        beq append_ip_ret
+        lda #':'
+        jsr message_add_character
+        jmp append_ip_v6_loop
+append_ip_ret:
+        rts
+
+; D6/D6H = IPAddress object pointer.
+append_ipaddress_object:
+        ldy #OBJ_START
+        lda (D6),y
+        sta D2
+        iny
+        lda (D6),y
+        sta D2H
+        ldy #OBJ_LEN
+        lda (D6),y
+        sta D3
+        jmp append_ip_bytes
+
+; zpE = unsigned 16-bit value, appends decimal text to message buffer.
+append_uint16_message:
+        lda zpE
+        sta zpA
+        lda zpE+1
+        sta zpA+1
+        jsr integer16_to_decimal
+        lda zpCount
+        sta zpD
+        jmp message_add_memory
+
+; ---------------------------------------------------------------
+; IPAddress
+handler_ipaddress_create:
+        ldx #0
+        jsr argument_object
+        bcs ipaddress_create_ret
+        lda #<bytearray_class
+        ldx #>bytearray_class
+        jsr arg_has_class
+        bcs ipaddress_type_error
+        ldy #OBJ_LEN
+        lda (zpArg),y
+        sta D5
+        iny
+        lda (zpArg),y
+        sta D5H
+        bne ipaddress_bad_len
+        lda D5
+        cmp #4
+        beq ipaddress_len_ok
+        cmp #6
+        bne ipaddress_bad_len
+ipaddress_len_ok:
+        ldy #OBJ_START
+        lda (zpArg),y
+        sta zpA
+        iny
+        lda (zpArg),y
+        sta zpA+1
+        lda D5
+        sta zpCount
+        lda D5H
+        sta zpCount+1
+        jsr allocate_bytes
+        bcs ipaddress_oom
+        lda zpC
+        sta D4
+        lda zpC+1
+        sta D4H
+        lda D4
+        sta zpPtr
+        lda D4H
+        sta zpPtr+1
+        jsr memory_copy
+        lda D4
+        sta zpPtr
+        lda D4H
+        sta zpPtr+1
+        lda D5
+        sta zpE
+        lda D5H
+        sta zpE+1
+        lda #<ipaddress_class
+        ldx #>ipaddress_class
+        jmp new_object_span
+ipaddress_type_error:
+        jmp error_argument_type
+ipaddress_bad_len:
+        lda #<string_ip_len
+        ldx #>string_ip_len
+        jmp error_message
+ipaddress_oom:
+        jmp error_out_of_memory
+ipaddress_create_ret:
+        rts
+
+handler_ipaddress_to_string:
+        jsr span_get_this
+        lda zpA
+        sta D2
+        lda zpA+1
+        sta D2H
+        lda zpCount
+        sta D3
+        jsr message_clear
+        jsr append_ip_bytes
+        lda #<message_buffer
+        sta zpA
+        lda #>message_buffer
+        sta zpA+1
+        lda message_pointer
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        jmp make_string
+
+handler_ipaddress_get_bytes:
+        jsr span_get_this
+        jmp make_bytearray_copy
+
+handler_bytearray_get:
+        ldx #0
+        jsr get_int_arg
+        bcs bytearray_get_ret
+        jsr span_get_this
+        lda zpF+1
+        bmi bytearray_get_range
+        cmp zpCount+1
+        bcc bytearray_get_ok
+        bne bytearray_get_range
+        lda zpF
+        cmp zpCount
+        bcs bytearray_get_range
+bytearray_get_ok:
+        lda zpA
+        clc
+        adc zpF
+        sta zpPtr
+        lda zpA+1
+        adc zpF+1
+        sta zpPtr+1
+        ldy #0
+        lda (zpPtr),y
+        sta zpE
+        lda #0
+        sta zpE+1
+        jmp integer_result
+bytearray_get_range:
+        jmp error_index_range
+bytearray_get_ret:
+        rts
+
+handler_bytearray_set:
+        ldx #0
+        jsr get_int_arg
+        bcs bytearray_set_ret
+        lda zpF
+        sta D2
+        lda zpF+1
+        sta D3
+        ldx #1
+        jsr get_int_arg
+        bcs bytearray_set_ret
+        lda zpF+1
+        bne bytearray_set_range
+        lda zpF
+        sta D4
+        jsr span_get_this
+        lda D3
+        bmi bytearray_set_range
+        cmp zpCount+1
+        bcc bytearray_set_ok
+        bne bytearray_set_range
+        lda D2
+        cmp zpCount
+        bcs bytearray_set_range
+bytearray_set_ok:
+        lda zpA
+        clc
+        adc D2
+        sta zpPtr
+        lda zpA+1
+        adc D3
+        sta zpPtr+1
+        ldy #0
+        lda D4
+        sta (zpPtr),y
+        jmp return_this
+bytearray_set_range:
+        jmp error_index_range
+bytearray_set_ret:
+        rts
+
+handler_bytearray_create:
+        ldx #0
+        jsr get_int_arg
+        bcs bytearray_create_ret
+        lda zpF+1
+        bmi bytearray_create_range
+        lda zpF
+        sta D3
+        lda zpF+1
+        sta D3H
+        sta zpCount+1
+        lda zpF
+        sta zpCount
+        jsr allocate_bytes
+        bcs bytearray_create_oom
+        lda zpC
+        sta D2
+        lda zpC+1
+        sta D2H
+        lda D3
+        ora D3H
+        beq bytearray_create_zero
+        lda D2
+        sta zpPtr
+        lda D2H
+        sta zpPtr+1
+        lda D3
+        sta zpCount
+        lda D3H
+        sta zpCount+1
+        lda #0
+        jsr fill_memory
+bytearray_create_zero:
+        lda D2
+        sta zpPtr
+        lda D2H
+        sta zpPtr+1
+        lda D3
+        sta zpE
+        lda D3H
+        sta zpE+1
+        lda #<bytearray_class
+        ldx #>bytearray_class
+        jmp new_object_span
+bytearray_create_range:
+        jmp error_argument_type
+bytearray_create_oom:
+        jmp error_out_of_memory
+bytearray_create_ret:
+        rts
+
+; ---------------------------------------------------------------
+; InternetPacket, TcpPacket, UdpPacket
+handler_internet_packet_create:
+        ldx #0
+        jsr check_ip_arg
+        bcs packet_create_ret
+        lda zpArg
+        sta D4
+        lda zpArg+1
+        sta D4H
+        ldx #1
+        jsr check_ip_arg
+        bcs packet_create_ret
+        lda zpArg
+        sta D5
+        lda zpArg+1
+        sta D5H
+        ldx #2
+        jsr check_bytearray_arg
+        bcs packet_create_ret
+        lda zpArg
+        sta D6
+        lda zpArg+1
+        sta D6H
+        lda #<internetpacket_class
+        sta zpClass
+        lda #>internetpacket_class
+        sta zpClass+1
+        lda #6
+        jmp packet_build
+packet_create_ret:
+        rts
+
+handler_tcp_packet_create:
+        lda #<tcppacket_class
+        sta zpClass
+        lda #>tcppacket_class
+        sta zpClass+1
+        jmp handler_port_packet_create
+handler_udp_packet_create:
+        lda #<udppacket_class
+        sta zpClass
+        lda #>udppacket_class
+        sta zpClass+1
+handler_port_packet_create:
+        ldx #0
+        jsr check_ip_arg
+        bcs packet_create_ret
+        lda zpArg
+        sta D4
+        lda zpArg+1
+        sta D4H
+        ldx #1
+        jsr check_port_arg
+        bcs packet_create_ret
+        lda zpF
+        sta D7
+        lda zpF+1
+        sta D7H
+        ldx #2
+        jsr check_ip_arg
+        bcs packet_create_ret
+        lda zpArg
+        sta D5
+        lda zpArg+1
+        sta D5H
+        ldx #3
+        jsr check_port_arg
+        bcs packet_create_ret
+        lda zpF
+        sta D8
+        lda zpF+1
+        sta D8H
+        ldx #4
+        jsr check_bytearray_arg
+        bcs packet_create_ret
+        lda zpArg
+        sta D6
+        lda zpArg+1
+        sta D6H
+        lda #10
+        jmp packet_build
+
+; Builds a packet object. zpClass = class pointer, A = 6 or 10, D4/D5/D6 = object pointers.
+packet_build:
+        sta D10
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        jsr allocate_bytes
+        bcs packet_build_oom
+        lda zpC
+        sta D9
+        lda zpC+1
+        sta D9H
+        ldy #0
+        lda D4
+        sta (D9),y
+        iny
+        lda D4H
+        sta (D9),y
+        iny
+        lda D5
+        sta (D9),y
+        iny
+        lda D5H
+        sta (D9),y
+        iny
+        lda D6
+        sta (D9),y
+        iny
+        lda D6H
+        sta (D9),y
+        lda D10
+        cmp #10
+        bne packet_build_span
+        ldy #8
+        lda D7
+        sta (D9),y
+        iny
+        lda D7H
+        sta (D9),y
+        iny
+        lda D8
+        sta (D9),y
+        iny
+        lda D8H
+        sta (D9),y
+packet_build_span:
+        lda D9
+        sta zpPtr
+        lda D9H
+        sta zpPtr+1
+        lda D10
+        sta zpE
+        lda #0
+        sta zpE+1
+        lda zpClass
+        ldx zpClass+1
+        jmp new_object_span
+packet_build_oom:
+        jmp error_out_of_memory
+
+handler_packet_get_source:
+        jsr span_get_this
+        ldy #0
+        lda (zpA),y
+        sta zpResult
+        iny
+        lda (zpA),y
+        sta zpResult+1
+        rts
+handler_packet_get_destination:
+        jsr span_get_this
+        ldy #2
+        lda (zpA),y
+        sta zpResult
+        iny
+        lda (zpA),y
+        sta zpResult+1
+        rts
+handler_packet_get_data:
+        jsr span_get_this
+        ldy #4
+        lda (zpA),y
+        sta zpResult
+        iny
+        lda (zpA),y
+        sta zpResult+1
+        rts
+handler_packet_get_source_port:
+        jsr span_get_this
+        ldy #8
+        lda (zpA),y
+        sta zpE
+        iny
+        lda (zpA),y
+        sta zpE+1
+        jmp integer_result
+handler_packet_get_destination_port:
+        jsr span_get_this
+        ldy #10
+        lda (zpA),y
+        sta zpE
+        iny
+        lda (zpA),y
+        sta zpE+1
+        jmp integer_result
+
+handler_internet_packet_to_string:
+        jsr message_clear
+        ldy #OBJ_CLASS
+        lda (zpThis),y
+        sta D8
+        iny
+        lda (zpThis),y
+        sta D8H
+        ldy #CLS_NAME
+        lda (D8),y
+        sta zpA
+        iny
+        lda (D8),y
+        sta zpA+1
+        ldy #CLS_NAMELEN
+        lda (D8),y
+        sta zpD
+        jsr message_add_memory
+        lda #' '
+        jsr message_add_character
+        ldy #OBJ_START
+        lda (zpThis),y
+        sta D9
+        iny
+        lda (zpThis),y
+        sta D9H
+        ldy #OBJ_LEN
+        lda (zpThis),y
+        sta D10
+        ldy #0
+        lda (D9),y
+        sta D6
+        iny
+        lda (D9),y
+        sta D6H
+        jsr append_ipaddress_object
+        lda D10
+        cmp #10
+        bne internet_packet_no_src_port
+        lda #':'
+        jsr message_add_character
+        ldy #8
+        lda (D9),y
+        sta zpE
+        iny
+        lda (D9),y
+        sta zpE+1
+        jsr append_uint16_message
+internet_packet_no_src_port:
+        lda #' '
+        jsr message_add_character
+        lda #'-'
+        jsr message_add_character
+        lda #'>'
+        jsr message_add_character
+        lda #' '
+        jsr message_add_character
+        ldy #2
+        lda (D9),y
+        sta D6
+        iny
+        lda (D9),y
+        sta D6H
+        jsr append_ipaddress_object
+        lda D10
+        cmp #10
+        bne internet_packet_finish
+        lda #':'
+        jsr message_add_character
+        ldy #10
+        lda (D9),y
+        sta zpE
+        iny
+        lda (D9),y
+        sta zpE+1
+        jsr append_uint16_message
+internet_packet_finish:
+        lda #<message_buffer
+        sta zpA
+        lda #>message_buffer
+        sta zpA+1
+        lda message_pointer
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        jmp make_string
+
+; ---------------------------------------------------------------
+; NetworkDevice, Network, NetworkConnection
+handler_networkdevice_get_hardware_address:
+        lda #<rrnet_mac
+        sta zpA
+        lda #>rrnet_mac
+        sta zpA+1
+        lda #6
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        jmp make_bytearray_copy
+
+handler_networkdevice_get_networks:
+        lda #<network_data
+        sta zpPtr
+        lda #>network_data
+        sta zpPtr+1
+        lda #6
+        sta zpE
+        lda #0
+        sta zpE+1
+        lda #<network_class
+        ldx #>network_class
+        jsr new_object_span
+        lda zpResult
+        sta D8
+        lda zpResult+1
+        sta D8H
+        lda #1
+        sta zpE
+        lda #0
+        sta zpE+1
+        jsr make_object_list
+        ldy #OBJ_START
+        lda (zpResult),y
+        sta zpPtr
+        iny
+        lda (zpResult),y
+        sta zpPtr+1
+        ldy #0
+        lda D8
+        sta (zpPtr),y
+        iny
+        lda D8H
+        sta (zpPtr),y
+        ldy #OBJ_LEN
+        lda #2
+        sta (zpResult),y
+        iny
+        lda #0
+        sta (zpResult),y
+        rts
+
+handler_networkdevice_connect:
+        ldx #0
+        jsr argument_object
+        bcs networkdevice_connect_ret
+        lda #<network_class
+        ldx #>network_class
+        jsr arg_has_class
+        bcs networkdevice_connect_bad_network
+        ldx #1
+        jsr argument_object
+        bcs networkdevice_connect_ret
+        lda #<null_class
+        ldx #>null_class
+        jsr arg_has_class
+        bcc networkdevice_connect_password_ok
+        lda #<string_class
+        ldx #>string_class
+        jsr arg_has_class
+        bcc networkdevice_connect_bad_password
+        jsr error_argument_type
+        rts
+networkdevice_connect_bad_password:
+        lda #<string_bad_password
+        ldx #>string_bad_password
+        jmp error_message
+networkdevice_connect_bad_network:
+        lda #<string_unknown_network
+        ldx #>string_unknown_network
+        jmp error_message
+networkdevice_connect_password_ok:
+        lda #1
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        jsr allocate_bytes
+        bcs networkdevice_connect_oom
+        ldy #0
+        lda #1
+        sta (zpC),y
+        lda zpC
+        sta zpPtr
+        lda zpC+1
+        sta zpPtr+1
+        lda #1
+        sta zpE
+        lda #0
+        sta zpE+1
+        lda #<networkconnection_class
+        ldx #>networkconnection_class
+        jmp new_object_span
+networkdevice_connect_ret:
+        rts
+networkdevice_connect_oom:
+        jmp error_out_of_memory
+
+handler_networkdevice_enable_promisc:
+        lda rrnet_promisc
+        bne networkdevice_promisc_done
+        lda #1
+        sta rrnet_promisc
+        lda #$85
+        jsr rrnet_set_rxctl
+networkdevice_promisc_done:
+        jmp return_this
+handler_networkdevice_disable_promisc:
+        lda rrnet_promisc
+        beq networkdevice_promisc_done
+        lda #0
+        sta rrnet_promisc
+        lda #$05
+        jsr rrnet_set_rxctl
+        jmp return_this
+
+handler_network_get_signal:
+        jsr span_get_this
+        ldy #3
+        lda (zpA),y
+        sta zpE
+        lda #0
+        sta zpE+1
+        jmp integer_result
+handler_network_get_virtual_id:
+        jsr span_get_this
+        ldy #4
+        lda (zpA),y
+        sta zpE
+        iny
+        lda (zpA),y
+        sta zpE+1
+        jmp integer_result
+
+network_connection_check_open:
+        jsr span_get_this
+        ldy #0
+        lda (zpA),y
+        bne network_connection_open
+        lda #<string_connection_closed
+        ldx #>string_connection_closed
+        jsr error_message
+        sec
+        rts
+network_connection_open:
+        clc
+        rts
+
+handler_network_connection_send:
+        jsr network_connection_check_open
+        bcs network_connection_send_ret
+        ldx #0
+        jsr argument_object
+        bcs network_connection_send_ret
+        lda #<bytearray_class
+        ldx #>bytearray_class
+        jsr arg_has_class
+        bcs network_connection_send_type
+        ldy #OBJ_LEN
+        lda (zpArg),y
+        sta D3
+        iny
+        lda (zpArg),y
+        sta D3H
+        lda D3
+        ora D3H
+        beq network_connection_send_bad
+        lda D3H
+        cmp #5
+        bcc network_connection_send_len_ok
+        bne network_connection_send_bad
+        lda D3
+        cmp #$ef
+        bcs network_connection_send_bad
+network_connection_send_len_ok:
+        ldy #OBJ_START
+        lda (zpArg),y
+        sta D2
+        iny
+        lda (zpArg),y
+        sta D2H
+        jsr rrnet_send
+        bcs network_connection_send_fail
+        jmp return_this
+network_connection_send_bad:
+        lda #<string_send_failed
+        ldx #>string_send_failed
+        jmp error_message
+network_connection_send_type:
+        jmp error_argument_type
+network_connection_send_fail:
+        lda #<string_send_failed
+        ldx #>string_send_failed
+        jmp error_message
+network_connection_send_ret:
+        rts
+
+handler_network_connection_receive:
+        jsr network_connection_check_open
+        bcs network_connection_receive_ret
+        jsr rrnet_receive
+        bcs network_connection_receive_none
+        rts
+network_connection_receive_none:
+        lda #<null_object
+        sta zpResult
+        lda #>null_object
+        sta zpResult+1
+network_connection_receive_ret:
+        rts
+
+handler_network_connection_close:
+        jsr span_get_this
+        ldy #0
+        lda #0
+        sta (zpA),y
+        jmp return_this
+
+handler_network_connection_get_internet:
+        jsr network_connection_check_open
+        bcs network_connection_internet_ret
+        lda #<string_no_internet
+        ldx #>string_no_internet
+        jmp error_message
+network_connection_internet_ret:
+        rts
+
+handler_network_connection_to_string:
+        lda #<string_network_connection_text
+        sta zpA
+        lda #>string_network_connection_text
+        sta zpA+1
+        lda #18
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        jmp make_string
+handler_internetconnection_to_string:
+        lda #<string_internet_connection_text
+        sta zpA
+        lda #>string_internet_connection_text
+        sta zpA+1
+        lda #19
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        jmp make_string
+
+; ---------------------------------------------------------------
+; RR-Net CS8900A hardware access
+RRNET_PAGE  = $de02
+RRNET_DATA  = $de04
+RRNET_RXTX  = $de08
+RRNET_TXCMD = $de0c
+RRNET_TXLEN = $de0e
+
+rr_set_ptr:
+        lda D0
+        sta RRNET_PAGE
+        lda D1
+        sta RRNET_PAGE+1
+        rts
+rr_read_word:
+        jsr rr_set_ptr
+        lda RRNET_DATA
+        sta D2
+        lda RRNET_DATA+1
+        sta D3
+        rts
+rr_write_word:
+        jsr rr_set_ptr
+        lda D2
+        sta RRNET_DATA
+        lda D3
+        sta RRNET_DATA+1
+        rts
+rrnet_set_rxctl:
+        sta D2
+        lda #$0d
+        sta D3
+        lda #$04
+        sta D0
+        lda #$01
+        sta D1
+        jmp rr_write_word
+
+rr_delay:
+        ldy #8
+rr_delay_y:
+        ldx #0
+rr_delay_x:
+        dex
+        bne rr_delay_x
+        dey
+        bne rr_delay_y
+        rts
+
+rrnet_initialize:
+        lda #0
+        sta rrnet_present
+        sta rrnet_promisc
+        lda $de01
+        ora #1
+        sta $de01
+        lda #0
+        sta D0
+        sta D1
+        jsr rr_read_word
+        lda D2
+        cmp #$0e
+        beq rrnet_init_id_lo_ok
+        jmp rrnet_init_done
+rrnet_init_id_lo_ok:
+        lda D3
+        cmp #$63
+        beq rrnet_init_id_ok
+        jmp rrnet_init_done
+rrnet_init_id_ok:
+        lda #$14
+        sta D0
+        lda #$01
+        sta D1
+        lda #$55
+        sta D2
+        lda #0
+        sta D3
+        jsr rr_write_word
+        jsr rr_delay
+        lda #$58
+        sta D0
+        lda #$01
+        sta D1
+        jsr rr_read_word
+        lda D2
+        sta rrnet_mac
+        lda D3
+        sta rrnet_mac+1
+        lda #$5a
+        sta D0
+        lda #$01
+        sta D1
+        jsr rr_read_word
+        lda D2
+        sta rrnet_mac+2
+        lda D3
+        sta rrnet_mac+3
+        lda #$5c
+        sta D0
+        lda #$01
+        sta D1
+        jsr rr_read_word
+        lda D2
+        sta rrnet_mac+4
+        lda D3
+        sta rrnet_mac+5
+        lda rrnet_mac
+        ora rrnet_mac+1
+        ora rrnet_mac+2
+        ora rrnet_mac+3
+        ora rrnet_mac+4
+        ora rrnet_mac+5
+        bne rrnet_init_mac_ready
+        ldx #5
+rrnet_init_mac_copy:
+        lda default_mac,x
+        sta rrnet_mac,x
+        dex
+        bpl rrnet_init_mac_copy
+rrnet_init_mac_ready:
+        lda #$58
+        sta D0
+        lda #$01
+        sta D1
+        lda rrnet_mac
+        sta D2
+        lda rrnet_mac+1
+        sta D3
+        jsr rr_write_word
+        lda #$5a
+        sta D0
+        lda #$01
+        sta D1
+        lda rrnet_mac+2
+        sta D2
+        lda rrnet_mac+3
+        sta D3
+        jsr rr_write_word
+        lda #$5c
+        sta D0
+        lda #$01
+        sta D1
+        lda rrnet_mac+4
+        sta D2
+        lda rrnet_mac+5
+        sta D3
+        jsr rr_write_word
+        lda #$05
+        jsr rrnet_set_rxctl
+        lda #$12
+        sta D0
+        lda #$01
+        sta D1
+        lda #$d3
+        sta D2
+        lda #0
+        sta D3
+        jsr rr_write_word
+        lda #1
+        sta rrnet_present
+        lda #<network_device_descriptor
+        sta zpPtr
+        lda #>network_device_descriptor
+        sta zpPtr+1
+        lda #8
+        sta zpE
+        lda #0
+        sta zpE+1
+        lda #<rrnetdevice_class
+        ldx #>rrnetdevice_class
+        jsr new_object_span
+        lda zpResult
+        sta device_network_object
+        sta network_devices_table
+        lda zpResult+1
+        sta device_network_object+1
+        sta network_devices_table+1
+        lda #0
+        sta network_devices_table+2
+        sta network_devices_table+3
+rrnet_init_done:
+        rts
+
+; D2/D2H = frame bytes, D3/D3H = length. Carry set on failure.
+rrnet_send:
+        lda #$c9
+        sta RRNET_TXCMD
+        lda #0
+        sta RRNET_TXCMD+1
+        lda D3
+        sta RRNET_TXLEN
+        lda D3H
+        sta RRNET_TXLEN+1
+        lda #$38
+        sta RRNET_PAGE
+        lda #$01
+        sta RRNET_PAGE+1
+        lda #0
+        sta D5
+        lda #$20
+        sta D6
+rrnet_send_wait:
+        lda RRNET_DATA+1
+        ldx RRNET_DATA
+        lsr a
+        bcs rrnet_send_ready
+        lda D5
+        bne rrnet_send_dec
+        lda D6
+        beq rrnet_send_fail
+        dec D6
+rrnet_send_dec:
+        dec D5
+        jmp rrnet_send_wait
+rrnet_send_ready:
+        lda D2
+        sta D9
+        lda D2H
+        sta D9H
+rrnet_send_loop:
+        lda D3
+        ora D3H
+        beq rrnet_send_done
+        ldy #0
+        lda (D9),y
+        sta RRNET_RXTX
+        inc D9
+        bne :+
+        inc D9H
+:
+        lda D3
+        bne :+
+        dec D3H
+:
+        dec D3
+        lda D3
+        ora D3H
+        beq rrnet_send_done
+        ldy #0
+        lda (D9),y
+        sta RRNET_RXTX+1
+        inc D9
+        bne :+
+        inc D9H
+:
+        lda D3
+        bne :+
+        dec D3H
+:
+        dec D3
+        jmp rrnet_send_loop
+rrnet_send_done:
+        clc
+        rts
+rrnet_send_fail:
+        sec
+        rts
+
+; Receive one frame as ByteArray in zpResult. Carry set when none is waiting.
+rrnet_receive:
+        lda #$24
+        sta RRNET_PAGE
+        lda #$01
+        sta RRNET_PAGE+1
+        lda RRNET_DATA+1
+        and #$0d
+        bne rrnet_receive_ready
+        sec
+        rts
+rrnet_receive_ready:
+        lda RRNET_RXTX+1
+        lda RRNET_RXTX
+        lda RRNET_RXTX+1
+        sta D3H
+        lda RRNET_RXTX
+        sta D3
+        lda D3H
+        cmp #5
+        bcc rrnet_receive_check_zero
+        beq rrnet_receive_high_five
+        jmp rrnet_receive_no_packet
+rrnet_receive_high_five:
+        lda D3
+        cmp #$ef
+        bcc rrnet_receive_len_ok
+        jmp rrnet_receive_no_packet
+rrnet_receive_check_zero:
+        lda D3
+        bne rrnet_receive_len_ok
+        jmp rrnet_receive_no_packet
+rrnet_receive_len_ok:
+        lda D3
+        sta zpCount
+        lda D3H
+        sta zpCount+1
+        jsr allocate_bytes
+        bcs rrnet_receive_oom
+        lda zpC
+        sta D5
+        sta D4
+        lda zpC+1
+        sta D5H
+        sta D4H
+        lda D3
+        sta D6
+        lda D3H
+        sta D6H
+rrnet_receive_copy:
+        lda RRNET_RXTX
+        ldy #0
+        sta (D4),y
+        inc D4
+        bne :+
+        inc D4H
+:
+        lda D3
+        bne :+
+        dec D3H
+:
+        dec D3
+        lda D3
+        ora D3H
+        beq rrnet_receive_odd
+        lda RRNET_RXTX+1
+        ldy #0
+        sta (D4),y
+        inc D4
+        bne :+
+        inc D4H
+:
+        lda D3
+        bne :+
+        dec D3H
+:
+        dec D3
+        lda D3
+        ora D3H
+        bne rrnet_receive_copy
+        jmp rrnet_receive_copied
+rrnet_receive_odd:
+        lda RRNET_RXTX+1
+rrnet_receive_copied:
+        lda #<bytearray_class
+        ldx #>bytearray_class
+        jsr object_new
+        bcs rrnet_receive_oom
+        lda D5
+        sta zpC
+        lda D5H
+        sta zpC+1
+        lda D6
+        sta zpCount
+        lda D6H
+        sta zpCount+1
+        jsr set_span
+        clc
+        rts
+rrnet_receive_oom:
+        jsr error_out_of_memory
+        clc
+        rts
+rrnet_receive_no_packet:
+        sec
+        rts
+
 string_not_supported: .byte "Not supported on this platform", 0
 handler_not_supported:
         lda #<string_not_supported
@@ -2880,7 +4346,7 @@ device_file_system_object:  .res 2
 device_renderer_object:    .res 2
 boolean_true_object: .res 2
 boolean_false_object:.res 2
-all_devices_table:       .res 20
+all_devices_table:       .res 24
 graphics_devices_table:  .res 4
 console_devices_table:   .res 4
 keyboard_devices_table:  .res 4
@@ -2888,7 +4354,11 @@ clock_devices_table:     .res 4
 partitions_table:     .res 4
 modes_table:     .res 4
 audio_devices_table:     .res 4
-network_devices_table:   .res 2
+network_devices_table:   .res 4
+device_network_object:   .res 2
+rrnet_present:           .res 1
+rrnet_promisc:           .res 1
+rrnet_mac:               .res 6
 .segment "EXTRA2"
 
 ; storage descriptors and scan list: drives 8, 9, 10, 11
@@ -3023,6 +4493,7 @@ init_category_loop:
         cpx #14
         bne init_category_loop
         jsr storage_initialize_drives
+        jsr rrnet_initialize
 devices_initialize_done:
         rts
 
@@ -3038,11 +4509,38 @@ new_device:
 handler_system_get_devices:
         jsr devices_initialize
         jsr storage_scan_bus
+        jsr append_network_device
         lda #<all_devices_table
         sta zpPtr
         lda #>all_devices_table
         sta zpPtr+1
         jmp build_list
+
+append_network_device:
+        lda rrnet_present
+        beq append_network_done
+        lda #<(all_devices_table+10)
+        clc
+        adc zpIecCount
+        sta zpPtr
+        lda #>(all_devices_table+10)
+        adc #0
+        sta zpPtr+1
+append_network_write:
+        ldy #0
+        lda device_network_object
+        sta (zpPtr),y
+        iny
+        lda device_network_object+1
+        sta (zpPtr),y
+        iny
+        lda #0
+        sta (zpPtr),y
+        iny
+        sta (zpPtr),y
+append_network_done:
+        rts
+
 handler_system_get_console_devices:
         jsr devices_initialize
         lda #<console_devices_table

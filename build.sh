@@ -33,8 +33,14 @@ if [ "$TARGET" != "prg" ]; then
         build/ram.o build/screen.o build/keyboard.o build/objects.o build/lookup.o \
         build/eval.o build/classes.o build/ints.o build/shell.o build/devices.o build/devices2.o build/files.o
 
-    # 2. cartridge ROM that copies the image to RAM and starts it
-    "$CA65" --cpu 6502 -I src/c64 -o build/cart.o src/c64/cart.s
+    # 2. compress the RAM image segments and build the cartridge ROM
+    if command -v node >/dev/null 2>&1; then
+        PACK_CMD=node
+    else
+        PACK_CMD="$FREEBUFF_BUN"
+    fi
+    "$PACK_CMD" tools/pack.js
+    "$CA65" --cpu 6502 -I src/c64 -I . -o build/cart.o src/c64/cart.s
     "$LD65" -C src/c64/cart.cfg -o build/cart.bin build/cart.o
 
     # 3. VICE cartridge file

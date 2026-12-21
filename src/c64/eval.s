@@ -9,6 +9,7 @@
 .import class_find, find_method, class_object_of
 .import error_syntax, error_too_deep, error_unknown_class, error_no_method
 .import error_literal_overflow
+.import null_object
 
 ; ---------------------------------------------------------------
 evaluate_line:
@@ -76,6 +77,8 @@ evaluate_start:
         beq evaluate_start_string
         cmp #'-'
         beq evaluate_start_number
+        cmp #'n'
+        beq evaluate_start_null
         cmp #'0'
         bcc evaluate_start_name
         cmp #'9'+1
@@ -106,6 +109,35 @@ evaluate_start_name:
         sta zpB
         bcs evaluate_start_end
         jmp call_static
+evaluate_start_null:
+        jsr parse_name
+        bcc evaluate_start_syntax
+        lda zpNameLen
+        cmp #4
+        bne evaluate_start_null_bad
+        ldy #0
+        lda (zpName),y
+        cmp #'n'
+        bne evaluate_start_null_bad
+        iny
+        lda (zpName),y
+        cmp #'u'
+        bne evaluate_start_null_bad
+        iny
+        lda (zpName),y
+        cmp #'l'
+        bne evaluate_start_null_bad
+        iny
+        lda (zpName),y
+        cmp #'l'
+        bne evaluate_start_null_bad
+        lda #<null_object
+        ldx #>null_object
+        sta zpResult
+        stx zpResult+1
+        rts
+evaluate_start_null_bad:
+        jmp error_unknown_class
 evaluate_start_string:
         jmp parse_string_literal
 evaluate_start_number:
