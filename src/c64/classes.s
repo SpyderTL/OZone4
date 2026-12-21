@@ -13,7 +13,7 @@
 .import null_class
 .import networkdevice_class, rrnetdevice_class, network_class, networkconnection_class
 .import internetconnection_class, internetpacket_class, tcppacket_class
-.import udppacket_class, ipaddress_class
+.import udppacket_class, ipaddress_class, macaddress_class
 .import audio_device_class, sidaudiodevice_class
 .import handler_system_get_devices, handler_system_get_console_devices, handler_system_get_keyboard_devices, handler_system_get_clock_devices
 .import handler_system_get_storage_devices, handler_system_get_graphics_devices, handler_system_get_audio_devices, handler_system_get_network_devices
@@ -142,6 +142,7 @@ class_list:
         .word tcppacket_class
         .word udppacket_class
         .word ipaddress_class
+        .word macaddress_class
         .word audio_device_class
         .word sidaudiodevice_class
         .word 0

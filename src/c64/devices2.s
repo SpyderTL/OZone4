@@ -75,7 +75,7 @@ V7       = $ae
 .export image_class, imagerenderer_class
 .export networkdevice_class, rrnetdevice_class, network_class, networkconnection_class
 .export internetconnection_class, internetpacket_class, tcppacket_class
-.export udppacket_class, ipaddress_class, null_class, null_object
+.export udppacket_class, ipaddress_class, macaddress_class, null_class, null_object
 .export audio_device_class, sidaudiodevice_class
 .export handler_system_get_devices, handler_system_get_console_devices, handler_system_get_keyboard_devices, handler_system_get_clock_devices
 .export handler_system_get_storage_devices, handler_system_get_graphics_devices, handler_system_get_audio_devices, handler_system_get_network_devices
@@ -415,6 +415,7 @@ text_device = text_get_devices + 3
 text_get_writer:   .byte "GetWriter"
 text_enable:       .byte "Enable"
 text_ip_address = text_get_ip4 + 3
+text_mac_address: .byte "MacAddress"
 
 text_boolean:     .byte "Boolean"
 text_byte_array:   .byte "ByteArray"
@@ -1543,6 +1544,13 @@ ipaddress_class:
         .word ip_address_instance_methods
         .word ip_address_static_methods
         .word 0, 0, 0
+macaddress_class:
+        .word text_mac_address
+        .byte 10, 0
+        .word 0
+        .word mac_address_instance_methods
+        .word mac_address_static_methods
+        .word 0, 0, 0
 
 network_device_instance_methods:
         .word text_get_hardware_address
@@ -1691,6 +1699,22 @@ ip_address_static_methods:
         .byte 6
         .word handler_ipaddress_create
         .word 0
+mac_address_instance_methods:
+        .word text_to_string
+        .byte 8
+        .word handler_macaddress_to_string
+        .word text_get_bytes
+        .byte 8
+        .word handler_macaddress_get_bytes
+        .word text_get_class
+        .byte 8
+        .word handler_get_class
+        .word 0
+mac_address_static_methods:
+        .word text_create
+        .byte 6
+        .word handler_macaddress_create
+        .word 0
 
 text_network_device = text_get_network_devices + 3
 text_network = text_network_device + 0
@@ -1727,6 +1751,7 @@ string_null_text: .byte "null"
 string_network_connection_text: .byte "network connection"
 string_internet_connection_text: .byte "internet connection"
 string_ip_len: .byte "IP address must be 4 or 6 bytes", 0
+string_mac_len: .byte "MAC address must be 6 bytes", 0
 string_data_big: .byte "Packet data is too large", 0
 string_unknown_network: .byte "Network is not available", 0
 string_bad_password: .byte "Invalid password", 0
@@ -1887,6 +1912,48 @@ make_bytearray_copy:
         ldx #>bytearray_class
         jmp new_object_span
 make_bytearray_oom:
+        jmp error_out_of_memory
+
+make_macaddress_copy:
+        lda zpA
+        sta D2
+        lda zpA+1
+        sta D2H
+        lda zpCount
+        sta D3
+        lda zpCount+1
+        sta D3H
+        jsr allocate_bytes
+        bcs make_macaddress_oom
+        lda zpC
+        sta D4
+        lda zpC+1
+        sta D4H
+        lda D2
+        sta zpA
+        lda D2H
+        sta zpA+1
+        lda D4
+        sta zpPtr
+        lda D4H
+        sta zpPtr+1
+        lda D3
+        sta zpCount
+        lda D3H
+        sta zpCount+1
+        jsr memory_copy
+        lda D4
+        sta zpPtr
+        lda D4H
+        sta zpPtr+1
+        lda D3
+        sta zpE
+        lda D3H
+        sta zpE+1
+        lda #<macaddress_class
+        ldx #>macaddress_class
+        jmp new_object_span
+make_macaddress_oom:
         jmp error_out_of_memory
 
 ; D2/D2H = address bytes, D3 = length (4 or 6), appends text to message buffer.
@@ -2079,6 +2146,93 @@ handler_ipaddress_to_string:
 handler_ipaddress_get_bytes:
         jsr span_get_this
         jmp make_bytearray_copy
+
+; ---------------------------------------------------------------
+; MacAddress
+handler_macaddress_create:
+        ldx #0
+        jsr argument_object
+        bcs macaddress_create_ret
+        lda #<bytearray_class
+        ldx #>bytearray_class
+        jsr arg_has_class
+        bcs macaddress_type_error
+        ldy #OBJ_LEN
+        lda (zpArg),y
+        sta D5
+        iny
+        lda (zpArg),y
+        sta D5H
+        bne macaddress_bad_len
+        lda D5
+        cmp #6
+        bne macaddress_bad_len
+        ldy #OBJ_START
+        lda (zpArg),y
+        sta zpA
+        iny
+        lda (zpArg),y
+        sta zpA+1
+        lda D5
+        sta zpCount
+        lda D5H
+        sta zpCount+1
+        jsr allocate_bytes
+        bcs macaddress_oom
+        lda zpC
+        sta D4
+        lda zpC+1
+        sta D4H
+        lda D4
+        sta zpPtr
+        lda D4H
+        sta zpPtr+1
+        jsr memory_copy
+        lda D4
+        sta zpPtr
+        lda D4H
+        sta zpPtr+1
+        lda D5
+        sta zpE
+        lda D5H
+        sta zpE+1
+        lda #<macaddress_class
+        ldx #>macaddress_class
+        jmp new_object_span
+macaddress_type_error:
+        jmp error_argument_type
+macaddress_bad_len:
+        lda #<string_mac_len
+        ldx #>string_mac_len
+        jmp error_message
+macaddress_oom:
+        jmp error_out_of_memory
+macaddress_create_ret:
+        rts
+
+handler_macaddress_get_bytes:
+        jsr span_get_this
+        jmp make_bytearray_copy
+
+handler_macaddress_to_string:
+        jsr span_get_this
+        lda zpA
+        sta D2
+        lda zpA+1
+        sta D2H
+        lda zpCount
+        sta D3
+        jsr message_clear
+        jsr append_ip_bytes
+        lda #<message_buffer
+        sta zpA
+        lda #>message_buffer
+        sta zpA+1
+        lda message_pointer
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        jmp make_string
 
 handler_bytearray_get:
         ldx #0
@@ -2473,7 +2627,7 @@ handler_networkdevice_get_hardware_address:
         sta zpCount
         lda #0
         sta zpCount+1
-        jmp make_bytearray_copy
+        jmp make_macaddress_copy
 
 handler_networkdevice_get_networks:
         lda #<network_data
