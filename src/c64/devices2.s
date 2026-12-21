@@ -240,7 +240,11 @@ build_list_count:
         inc zpC+1
         jmp build_list_count
 build_list_count_done:
+        lda D3
+        cmp #8
+        bcs :+
         lda #8
+:
         sta zpE
         lda #0
         sta zpE+1
@@ -5366,20 +5370,22 @@ device_keyboard_object:  .res 2
 device_clock_object:     .res 2
 device_partition_object:  .res 2
 device_mode_object:      .res 2
-device_audio_object:     .res 2
 device_file_system_object:  .res 2
 device_renderer_object:    .res 2
 boolean_true_object: .res 2
 boolean_false_object:.res 2
-all_devices_table:       .res 24
+storage_devices_table:   .res 10
 graphics_devices_table:  .res 4
 console_devices_table:   .res 4
 keyboard_devices_table:  .res 4
 clock_devices_table:     .res 4
 partitions_table:     .res 4
 modes_table:     .res 4
-audio_devices_table:     .res 4
 network_devices_table:   .res 4
+sid_objects:             .res 16
+sid_present_mask:        .res 1
+sid_found_count:         .res 1
+sid_found_addrs:         .res 16
 device_network_object:   .res 2
 rrnet_present:           .res 1
 rrnet_promisc:           .res 1
@@ -5432,7 +5438,6 @@ init_desc_table:
         .word clock_device_descriptor
         .word partition_descriptor
         .word display_mode_descriptor
-        .word audio_device_descriptor
         .word file_system_descriptor
         .word renderer_descriptor
 init_class_table:
@@ -5442,7 +5447,6 @@ init_class_table:
         .word device_class
         .word partition_class
         .word displaymode_class
-        .word sidaudiodevice_class
         .word cbmfilesystem_class
         .word vic2renderer_class
 
@@ -5503,19 +5507,9 @@ init_device_loop:
         sta device_graphics_object+1,x
         inx
         inx
-        cpx #18
+        cpx #16
         bne init_device_loop
-        ; all devices table: graphics, console, keyboard, clock, audio
-        ldx #7
-:       lda device_graphics_object,x
-        sta all_devices_table,x
-        dex
-        bpl :-
-        lda device_audio_object
-        sta all_devices_table+8
-        lda device_audio_object+1
-        sta all_devices_table+9
-        ; one-device category tables, in object slot order 0..6
+        ; one-device category tables, in object slot order 0..5
         ldx #0
         ldy #0
 init_category_loop:
@@ -5529,9 +5523,10 @@ init_category_loop:
         clc
         adc #4
         tay
-        cpx #14
+        cpx #12
         bne init_category_loop
         jsr storage_initialize_drives
+        jsr sid_initialize_objects
         jsr network_initialize_object
         jsr rrnet_initialize
 devices_initialize_done:
@@ -5546,40 +5541,309 @@ new_device:
         lda D0
         jmp new_object_span
 
+; ---------------------------------------------------------------
+; SID objects and scan
+sid_initialize_objects:
+        lda #0
+        sta D5
+sid_init_loop:
+        lda #<audio_device_descriptor
+        sta zpPtr
+        lda #>audio_device_descriptor
+        sta zpPtr+1
+        lda #8
+        sta zpE
+        lda #0
+        sta zpE+1
+        lda #<sidaudiodevice_class
+        ldx #>sidaudiodevice_class
+        jsr new_object_span
+        ldx D5
+        lda zpResult
+        sta sid_objects,x
+        lda zpResult+1
+        sta sid_objects+1,x
+        inc D5
+        inc D5
+        lda D5
+        cmp #16
+        bne sid_init_loop
+        rts
+
+sid_delay:
+        ldx #$40
+sid_delay_loop:
+        dex
+        bne sid_delay_loop
+        rts
+
+sid_config_noise:
+        ldy #$0e
+        lda #$ff
+        sta (D8),y
+        iny
+        sta (D8),y
+        ldy #$12
+        lda #$81
+        sta (D8),y
+        rts
+
+sid_stop_osc:
+        ldy #$0e
+        lda #0
+        sta (D8),y
+        iny
+        sta (D8),y
+        ldy #$12
+        sta (D8),y
+        rts
+
+sid_probe_active:
+        jsr sid_config_noise
+        jsr sid_delay
+        ldy #$1b
+        lda (D8),y
+        sta D6
+        jsr sid_delay
+        ldy #$1b
+        lda (D8),y
+        cmp D6
+        bne sid_probe_active_yes
+        jsr sid_delay
+        ldy #$1b
+        lda (D8),y
+        cmp D6
+        bne sid_probe_active_yes
+        clc
+        rts
+sid_probe_active_yes:
+        sec
+        rts
+
+sid_osc_changing:
+        jsr sid_delay
+        ldy #$1b
+        lda (D8),y
+        sta D6
+        jsr sid_delay
+        ldy #$1b
+        lda (D8),y
+        cmp D6
+        bne sid_osc_changing_yes
+        jsr sid_delay
+        ldy #$1b
+        lda (D8),y
+        cmp D6
+        bne sid_osc_changing_yes
+        clc
+        rts
+sid_osc_changing_yes:
+        sec
+        rts
+
+sid_scan:
+        lda #0
+        sta sid_present_mask
+        sta sid_found_count
+        lda #$00
+        sta D10
+        lda #$d4
+        sta D10H
+sid_scan_candidate_loop:
+        lda D10
+        sta D8
+        lda D10H
+        sta D8H
+        jsr sid_probe_active
+        bcc sid_scan_next_candidate
+        jsr sid_stop_osc
+        lda #0
+        sta D7
+sid_scan_mirror_loop:
+        ldy D7
+        cpy sid_found_count
+        bcs sid_scan_accept
+        tya
+        asl a
+        tax
+        lda sid_found_addrs,x
+        sta D8
+        lda sid_found_addrs+1,x
+        sta D8H
+        jsr sid_osc_changing
+        bcs sid_scan_mirror_next
+        jsr sid_config_noise
+        jmp sid_scan_next_candidate
+sid_scan_mirror_next:
+        inc D7
+        jmp sid_scan_mirror_loop
+sid_scan_accept:
+        lda D10
+        sta D8
+        lda D10H
+        sta D8H
+        jsr sid_config_noise
+        ldy sid_found_count
+        tya
+        asl a
+        tax
+        lda D10
+        sta sid_found_addrs,x
+        lda D10H
+        sta sid_found_addrs+1,x
+        inc sid_found_count
+        ldx sid_found_count
+        dex
+        lda #1
+        cpx #0
+        beq sid_scan_mask_ready
+sid_scan_mask_shift:
+        asl a
+        dex
+        bne sid_scan_mask_shift
+sid_scan_mask_ready:
+        ora sid_present_mask
+        sta sid_present_mask
+        lda sid_found_count
+        cmp #8
+        bcs sid_scan_done
+sid_scan_next_candidate:
+        lda D10
+        clc
+        adc #$20
+        sta D10
+        bcc :+
+        inc D10H
+:
+        lda D10H
+        cmp #$d8
+        beq :+
+        jmp sid_scan_candidate_loop
+:
+sid_scan_done:
+        rts
+
 handler_system_get_devices:
         jsr devices_initialize
         jsr storage_scan_bus
+        jsr sid_scan
         jsr rrnet_initialize
-        jsr append_network_device
-        lda #<all_devices_table
+        lda #36
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        jsr allocate_bytes
+        bcc :+
+        jmp build_all_devices_oom
+:
+        lda zpC
+        sta D4
+        lda zpC+1
+        sta D4H
+        lda zpC
         sta zpPtr
-        lda #>all_devices_table
+        lda zpC+1
         sta zpPtr+1
-        jmp build_list
-
-append_network_device:
-        lda rrnet_present
-        beq append_network_done
-        lda #<(all_devices_table+10)
+        ldx #0
+build_all_devices_fixed:
+        ldy #0
+        lda device_graphics_object,x
+        sta (zpPtr),y
+        iny
+        lda device_graphics_object+1,x
+        sta (zpPtr),y
+        jsr table_advance
+        inx
+        inx
+        cpx #8
+        bne build_all_devices_fixed
+        jsr append_audio_pointers
+        lda #<storage_devices_table
+        sta D2
+        lda #>storage_devices_table
+        sta D2H
+build_all_devices_storage:
+        ldy #0
+        lda (D2),y
+        iny
+        ora (D2),y
+        beq build_all_devices_storage_done
+        ldy #0
+        lda (D2),y
+        sta (zpPtr),y
+        iny
+        lda (D2),y
+        sta (zpPtr),y
+        jsr table_advance
+        lda D2
         clc
-        adc zpIecCount
-        sta zpPtr
-        lda #>(all_devices_table+10)
-        adc #0
-        sta zpPtr+1
-append_network_write:
+        adc #2
+        sta D2
+        bcc build_all_devices_storage
+        inc D2H
+        jmp build_all_devices_storage
+build_all_devices_storage_done:
+        lda rrnet_present
+        beq build_all_devices_network_done
         ldy #0
         lda device_network_object
         sta (zpPtr),y
         iny
         lda device_network_object+1
         sta (zpPtr),y
-        iny
+        jsr table_advance
+build_all_devices_network_done:
+        ldy #0
         lda #0
         sta (zpPtr),y
         iny
         sta (zpPtr),y
-append_network_done:
+        lda D4
+        sta zpPtr
+        lda D4H
+        sta zpPtr+1
+        jmp build_list
+build_all_devices_oom:
+        jmp error_out_of_memory
+
+table_advance:
+        lda zpPtr
+        clc
+        adc #2
+        sta zpPtr
+        bcc :+
+        inc zpPtr+1
+:
+        rts
+
+append_audio_pointers:
+        lda #0
+        sta D5
+        lda #1
+        sta D6
+append_audio_pointers_loop:
+        lda sid_present_mask
+        and D6
+        beq append_audio_pointers_skip
+        ldy D5
+        lda sid_objects,y
+        sta D7
+        lda sid_objects+1,y
+        sta D7H
+        ldy #0
+        lda D7
+        sta (zpPtr),y
+        iny
+        lda D7H
+        sta (zpPtr),y
+        jsr table_advance
+append_audio_pointers_skip:
+        inc D5
+        inc D5
+        asl D6
+        lda D5
+        cmp #16
+        bne append_audio_pointers_loop
         rts
 
 handler_system_get_console_devices:
@@ -5606,9 +5870,9 @@ handler_system_get_clock_devices:
 handler_system_get_storage_devices:
         jsr devices_initialize
         jsr storage_scan_bus
-        lda #<(all_devices_table+10)
+        lda #<storage_devices_table
         sta zpPtr
-        lda #>(all_devices_table+10)
+        lda #>storage_devices_table
         sta zpPtr+1
         jmp build_list
 handler_system_get_graphics_devices:
@@ -5620,11 +5884,34 @@ handler_system_get_graphics_devices:
         jmp build_list
 handler_system_get_audio_devices:
         jsr devices_initialize
-        lda #<audio_devices_table
+        jsr sid_scan
+        lda #18
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        jsr allocate_bytes
+        bcs build_audio_devices_oom
+        lda zpC
+        sta D4
+        lda zpC+1
+        sta D4H
+        lda zpC
         sta zpPtr
-        lda #>audio_devices_table
+        lda zpC+1
+        sta zpPtr+1
+        jsr append_audio_pointers
+        ldy #0
+        lda #0
+        sta (zpPtr),y
+        iny
+        sta (zpPtr),y
+        lda D4
+        sta zpPtr
+        lda D4H
         sta zpPtr+1
         jmp build_list
+build_audio_devices_oom:
+        jmp error_out_of_memory
 handler_system_get_network_devices:
         jsr devices_initialize
         jsr rrnet_initialize
@@ -5813,10 +6100,10 @@ storage_scan_loop:
         tax
         ldy zpIecCount
         lda zpDriveObjects,x
-        sta all_devices_table+10,y
+        sta storage_devices_table,y
         iny
         lda zpDriveObjects+1,x
-        sta all_devices_table+10,y
+        sta storage_devices_table,y
         iny
         sty zpIecCount
 storage_scan_next:
@@ -5826,9 +6113,9 @@ storage_scan_next:
         bne storage_scan_loop
         ldy zpIecCount
         lda #0
-        sta all_devices_table+10,y
+        sta storage_devices_table,y
         iny
-        sta all_devices_table+10,y
+        sta storage_devices_table,y
         rts
 
 ; Check whether the device in zpIecDevice answers as a talker.  Carry
