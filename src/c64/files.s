@@ -4,11 +4,12 @@
 .include "zero.inc"
 
 .export handler_file_open, handler_file_read, handler_file_close, handler_file_to_string
-.export handler_storage_read_block
+.export handler_storage_read_block, handler_filesystem_get_files
 
 .import string_argument, integer_argument, return_this, span_get_this, object_new, set_span
-.import allocate_bytes, memory_copy, string_class, file_class, bytearray_class
-.import message_clear, message_add_zero_terminated, message_add_memory, message_finish
+.import allocate_bytes, string_class, file_class, bytearray_class
+.import make_object_list, is_error, make_string
+.import message_clear, message_add_zero_terminated, message_add_memory, message_buffer, message_pointer
 .import error_message, error_index_range, error_out_of_memory
 .import iec_send_command_byte, iec_release_bus, iec_delay_short
 .import iec_wait_ack, iec_wait_clock_low
@@ -39,6 +40,20 @@ block_track        = $ba
 block_sector       = $bb
 block_sector_count = $bc
 block_temp         = $bd
+dir_list           = $be
+dir_write          = $b0
+dir_entry_ptr      = $b2
+dir_name_ptr       = $b4
+dir_name_len       = $b6
+dir_count          = $b7
+dir_name_copy      = $b8
+dir_track          = $7e
+dir_sector         = $7f
+dir_next_track     = $96
+dir_entries        = $bc
+
+.segment "BSS"
+dir_buffer:        .res 256
 
 .segment "LOW"
 
@@ -263,127 +278,137 @@ block_map_set:
         jmp block_map_loop
 block_map_found:
         tya
-        jsr block_two_digits
-        stx block_command+7
-        sta block_command+8
+        sta block_track
         lda zpF
-        jsr block_two_digits
-        stx block_command+10
-        sta block_command+11
+        sta block_sector
+        jsr block_set_command
 
-        ; Open direct-access channel 2 with filename "#".
-        lda #$f2
-        jsr block_listen_channel
-        lda #1
-        sta file_send_eoi
-        lda #'#'
-        jsr iec_send_data_byte
-        bcs block_read_failed
-block_open_hash_ok:
-        jsr block_unlisten_release
-
-        ; Send "U1 2 0 tt ss" to the command channel 15.
-        lda #$6f
-        jsr block_listen_channel
-        lda #<block_command
-        sta file_send_pointer
-        lda #>block_command
-        sta file_send_pointer+1
-        lda #12
-        sta file_send_length
-        lda #0
-        sta file_send_length+1
-        jsr file_send_stream
-        bcs block_read_failed
-block_command_sent:
-        jsr block_unlisten_release
-        jsr file_read_status
-        bcs block_status_failed
-        jmp block_read_start
-block_read_failed:
-        jsr iec_release_bus
-        lda #<string_file_read_failed
-        ldx #>string_file_read_failed
-        jmp error_message
-block_read_start:
-
-        ; Read the 256-byte block from channel 2 into the heap.
-        lda #$48
-        jsr block_send_command
-        lda #$62
-        jsr block_send_command
-        jsr file_prepare_to_read
         lda #0
         sta zpCount
         lda #1
         sta zpCount+1
         jsr allocate_bytes
         bcc block_read_allocate_ok
-        jmp block_read_out_of_memory
+        jmp error_out_of_memory
 block_read_allocate_ok:
         lda zpC
         sta zpPtr
         lda zpC+1
         sta zpPtr+1
-        lda #0
-        sta block_temp
-block_receive_loop:
-        jsr iec_receive_byte
+        jsr block_read_raw
         bcs block_read_failed
-block_receive_ok:
+        lda #<bytearray_class
+        ldx #>bytearray_class
+        jsr object_new
+        bcs block_read_object_failed
+        jmp set_span
+block_read_object_failed:
+        jmp error_out_of_memory
+block_read_failed:
+        lda #<string_file_read_failed
+        ldx #>string_file_read_failed
+        jmp error_message
+block_map_range:
+        jmp error_index_range
+
+; Add the directory entry at dir_entry_ptr as a File object in the list.
+dir_add_entry:
+        lda dir_entry_ptr
+        clc
+        adc #3
+        sta dir_name_ptr
+        lda dir_entry_ptr+1
+        adc #0
+        sta dir_name_ptr+1
+        ldy #15
+dir_trim_loop:
+        lda (dir_name_ptr),y
+        cmp #$a0
+        bne dir_trim_done
+        dey
+        bpl dir_trim_loop
+dir_trim_done:
+        iny
+        sty dir_name_len
+        bne :+
+        rts
+:
+        lda dir_name_len
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        jsr allocate_bytes
+        bcc :+
+        jmp dir_out_of_memory
+:
+        lda zpC
+        sta dir_name_copy
+        lda zpC+1
+        sta dir_name_copy+1
+        lda dir_name_ptr
+        sta zpA
+        lda dir_name_ptr+1
+        sta zpA+1
+        lda dir_name_copy
+        sta zpPtr
+        lda dir_name_copy+1
+        sta zpPtr+1
+        ldx dir_name_len
+dir_copy_loop:
         ldy #0
+        lda (zpA),y
+        and #$7f
         sta (zpPtr),y
+        inc zpA
+        bne :+
+        inc zpA+1
+:
         inc zpPtr
         bne :+
         inc zpPtr+1
 :
-        inc block_temp
-        bne block_receive_loop
-        lda #$5f
-        jsr block_send_command
-        jsr iec_release_bus
+        dex
+        bne dir_copy_loop
 
-        ; Close channel 2 and release the bus.
-        lda #$e2
-        jsr block_listen_channel
-        jsr block_unlisten_release
-
-        lda #<bytearray_class
-        ldx #>bytearray_class
+        lda #<file_class
+        ldx #>file_class
         jsr object_new
-        bcc block_read_object_ok
-        jmp block_read_out_of_memory
-block_read_object_ok:
-        jmp set_span
-block_status_failed:
-        lda #$e2
-        jsr block_listen_channel
-        jsr block_unlisten_release
-        jmp block_read_failed
-block_send_command:
-        jsr iec_send_command_byte
-        bcc block_send_command_ok
-        jmp block_read_failed
-block_send_command_ok:
+        bcc :+
+        jmp dir_out_of_memory
+:
+        lda dir_name_copy
+        sta zpC
+        lda dir_name_copy+1
+        sta zpC+1
+        jsr set_span
+
+        ldy #0
+        lda zpResult
+        sta (dir_write),y
+        iny
+        lda zpResult+1
+        sta (dir_write),y
+        lda dir_write
+        clc
+        adc #2
+        sta dir_write
+        bcc :+
+        inc dir_write+1
+:
+        ldy #OBJ_LEN
+        lda (dir_list),y
+        clc
+        adc #2
+        sta (dir_list),y
+        bcc :+
+        iny
+        lda (dir_list),y
+        adc #0
+        sta (dir_list),y
+:
         rts
-block_listen_channel:
-        sta block_temp
-        lda #$28
-        jsr block_send_command
-        lda block_temp
-        jsr block_send_command
-        lda IEC_DD00
-        and #$f7
-        sta IEC_DD00
-        rts
-block_unlisten_release:
-        lda #$3f
-        jsr block_send_command
-        jmp iec_release_bus
-block_map_range:
-        jmp error_index_range
-block_read_out_of_memory:
-        jmp error_out_of_memory
+
+.segment "LOW"
 
 ; A = 0..99. Out: X = tens digit, A = ones digit, both ASCII.
 block_two_digits:
@@ -397,6 +422,215 @@ block_two_digits_loop:
 block_two_digits_done:
         ora #'0'
         rts
+
+; Fill block_command with block_track and block_sector.
+block_set_command:
+        lda block_track
+        jsr block_two_digits
+        stx block_command+7
+        sta block_command+8
+        lda block_sector
+        jsr block_two_digits
+        stx block_command+10
+        sta block_command+11
+        rts
+
+; Read one 256-byte block into (zpPtr). Carry set on failure.
+block_read_raw:
+        lda #$f2
+        jsr block_listen_channel
+        bcs block_raw_fail
+        lda #1
+        sta file_send_eoi
+        lda #'#'
+        jsr iec_send_data_byte
+        bcs block_raw_fail
+        jsr block_unlisten_release
+        lda #$6f
+        jsr block_listen_channel
+        bcs block_raw_fail
+        lda #<block_command
+        sta file_send_pointer
+        lda #>block_command
+        sta file_send_pointer+1
+        lda #12
+        sta file_send_length
+        lda #0
+        sta file_send_length+1
+        jsr file_send_stream
+        bcs block_raw_fail
+        jsr block_unlisten_release
+        jsr file_read_status
+        bcs block_raw_fail
+        lda #$48
+        jsr iec_send_command_byte
+        bcs block_raw_fail
+        lda #$62
+        jsr iec_send_command_byte
+        bcs block_raw_fail
+        jsr file_prepare_to_read
+        lda #0
+        sta block_temp
+block_raw_receive_loop:
+        jsr iec_receive_byte
+        bcs block_raw_fail
+        ldy #0
+        sta (zpPtr),y
+        inc zpPtr
+        bne :+
+        inc zpPtr+1
+:
+        inc block_temp
+        bne block_raw_receive_loop
+        lda #$5f
+        jsr iec_send_command_byte
+        jsr iec_release_bus
+        lda #$e2
+        jsr block_listen_channel
+        jsr block_unlisten_release
+        clc
+        rts
+block_raw_fail:
+        jsr iec_release_bus
+        sec
+        rts
+block_listen_channel:
+        sta block_temp
+        lda #$28
+        jsr iec_send_command_byte
+        bcs block_listen_fail
+        lda block_temp
+        jsr iec_send_command_byte
+        bcs block_listen_fail
+        lda IEC_DD00
+        and #$f7
+        sta IEC_DD00
+        clc
+        rts
+block_listen_fail:
+        sec
+        rts
+block_unlisten_release:
+        lda #$3f
+        jsr iec_send_command_byte
+        jsr iec_release_bus
+        clc
+        rts
+
+.segment "LOW"
+
+.segment "CODE"
+
+; ---------------------------------------------------------------
+; CommodoreFileSystem.GetFiles() / GetAllFiles(): ObjectList of File objects.
+handler_filesystem_get_files:
+        lda #144
+        sta zpE
+        lda #0
+        sta zpE+1
+        jsr make_object_list
+        jsr is_error
+        bcc dir_have_list
+        rts
+dir_have_list:
+        lda zpResult
+        sta dir_list
+        lda zpResult+1
+        sta dir_list+1
+        ldy #OBJ_START
+        lda (dir_list),y
+        sta dir_write
+        iny
+        lda (dir_list),y
+        sta dir_write+1
+
+        ; Read the BAM to find the first directory block.
+        lda #18
+        sta block_track
+        lda #0
+        sta block_sector
+        jsr block_set_command
+        lda #<dir_buffer
+        sta zpPtr
+        lda #>dir_buffer
+        sta zpPtr+1
+        jsr block_read_raw
+        bcc :+
+        jmp dir_read_failed
+:
+        lda dir_buffer
+        sta dir_track
+        lda dir_buffer+1
+        sta dir_sector
+
+dir_block_loop:
+        lda dir_track
+        bne :+
+        jmp dir_done
+:
+        sta block_track
+        lda dir_sector
+        sta block_sector
+        jsr block_set_command
+        lda #<dir_buffer
+        sta zpPtr
+        lda #>dir_buffer
+        sta zpPtr+1
+        jsr block_read_raw
+        bcc :+
+        jmp dir_read_failed
+:
+
+        lda #<(dir_buffer+2)
+        sta dir_entry_ptr
+        lda #>(dir_buffer+2)
+        sta dir_entry_ptr+1
+        lda #8
+        sta dir_entries
+dir_entry_loop:
+        ldy #0
+        lda (dir_entry_ptr),y
+        bne :+
+        jmp dir_next_entry
+:
+        and #$0f
+        bne :+
+        jmp dir_next_entry
+:
+        jsr dir_add_entry
+
+dir_next_entry:
+        lda dir_entry_ptr
+        clc
+        adc #32
+        sta dir_entry_ptr
+        bcc :+
+        inc dir_entry_ptr+1
+:
+        dec dir_entries
+        beq :+
+        jmp dir_entry_loop
+:
+
+        lda dir_buffer
+        sta dir_track
+        lda dir_buffer+1
+        sta dir_sector
+        jmp dir_block_loop
+
+dir_done:
+        lda dir_list
+        sta zpResult
+        lda dir_list+1
+        sta zpResult+1
+        clc
+        rts
+dir_out_of_memory:
+        jmp error_out_of_memory
+dir_read_failed:
+        lda #<string_file_read_failed
+        ldx #>string_file_read_failed
+        jmp error_message
 
 .segment "LOW"
 
@@ -421,7 +655,15 @@ handler_file_to_string:
         lda zpCount
         sta zpD
         jsr message_add_memory
-        jmp message_finish
+        lda #<message_buffer
+        sta zpA
+        lda #>message_buffer
+        sta zpA+1
+        lda message_pointer
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        jmp make_string
 
 ; ---------------------------------------------------------------
 ; Send file_send_length bytes from file_send_pointer on the open

@@ -16,7 +16,7 @@
 .import audio_device_class, sidaudiodevice_class
 .import handler_system_get_devices, handler_system_get_console_devices, handler_system_get_keyboard_devices, handler_system_get_clock_devices
 .import handler_system_get_storage_devices, handler_system_get_graphics_devices, handler_system_get_audio_devices, handler_system_get_network_devices
-.export class_list, text_to_string, text_get_class, text_create, text_get_name
+.export class_list, text_to_string, text_get_class, text_create, text_get_name, text_get_devices, text_get_network_devices, text_get_methods
 .import string_argument, integer_argument, integer_this_value, integer_result, print_bytes
 .export handler_string_upper, handler_string_lower, handler_string_reverse, handler_string_length
 .export handler_string_get, handler_string_to_string

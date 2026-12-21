@@ -22,26 +22,26 @@ cnt         = $f7
 
 cartridge_boot:
         sei
+        lda #<payload_start
+        sta src
+        lda #>payload_start
+        sta src+1
         ldx #0
 copy_next:
         lda copy_table,x
-        sta src
-        lda copy_table+1,x
-        sta src+1
-        lda copy_table+2,x
         sta dst
-        lda copy_table+3,x
+        lda copy_table+1,x
         sta dst+1
-        lda copy_table+4,x
+        lda copy_table+2,x
         sta cnt
-        lda copy_table+5,x
+        lda copy_table+3,x
         sta cnt+1
         jsr copy
         txa
         clc
-        adc #6
+        adc #4
         tax
-        cpx #30
+        cpx #20
         bne copy_next
         jmp PAYLOAD
 
@@ -68,11 +68,11 @@ cartridge_warm:
         rti
 
 copy_table:
-        .word payload_start, PAYLOAD, payload_end-payload_start
-        .word extra_start, EXTRA, extra_end-extra_start
-        .word extra2_start, EXTRA2, extra2_end-extra2_start
-        .word low_start, LOW, low_end-low_start
-        .word block_start, BLOCK, block_end-block_start
+        .word PAYLOAD, payload_end-payload_start
+        .word EXTRA, extra_end-extra_start
+        .word EXTRA2, extra2_end-extra2_start
+        .word LOW, low_end-low_start
+        .word BLOCK, block_end-block_start
 
 payload_start:
         .incbin "build/payload.bin"

@@ -20,7 +20,7 @@
 .import handler_console_print, handler_console_print_line
 .import handler_error_get_message, handler_error_to_string
 .import string_class, integer16_class, class_class, console_class, error_class, system_class
-.import text_to_string
+.import text_to_string, text_get_methods
 .import array_instance_methods
 
 .segment "EXTRA"
@@ -67,7 +67,7 @@ method_instance_methods:
 
 text_object_array: .byte "ObjectArray"
 text_array = text_object_array + 6
-text_method:     .byte "Method"
+text_method = text_get_methods + 3
 
 ; ---------------------------------------------------------------
 ; Class.GetMethods: array of Method objects, one per instance method.

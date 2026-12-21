@@ -79,11 +79,11 @@ V7       = $ae
 .export audio_device_class, sidaudiodevice_class
 .export handler_system_get_devices, handler_system_get_console_devices, handler_system_get_keyboard_devices, handler_system_get_clock_devices
 .export handler_system_get_storage_devices, handler_system_get_graphics_devices, handler_system_get_audio_devices, handler_system_get_network_devices
-.export devices_initialize
+.export devices_initialize, make_object_list
 .export iec_send_command_byte, iec_release_bus, iec_delay_short, iec_wait_ack, iec_wait_clock_low, return_this
 .export string_argument, integer_argument, integer_this_value, integer_result, print_bytes
 .import make_string, make_integer16, integer16_to_string, integer16_to_decimal, memory_copy, multiply_unsigned16
-.import text_to_string, text_get_class, text_create, text_get_name
+.import text_to_string, text_get_class, text_create, text_get_name, text_get_devices, text_get_network_devices
 .import span_get_this, span_get_result, set_span, allocate_bytes, object_new, is_error
 .import string_class, integer16_class, console_write
 .import argument_zero, argument_at, object_to_string, call_instance, call_static
@@ -94,6 +94,7 @@ V7       = $ae
 .import this_is_array, print_object
 .import handler_get_class, handler_string_length
 .import handler_file_open, handler_file_read, handler_file_close, handler_file_to_string
+.import handler_filesystem_get_files
 .import handler_storage_read_block
 
 .segment "EXTRA"
@@ -393,10 +394,10 @@ boolean_static_methods:
 
 text_object_list:  .byte "ObjectList"
 text_list = text_object_list + 6
-text_device:      .byte "Device"
+text_device = text_get_devices + 3
 text_get_writer:   .byte "GetWriter"
 text_set_graphics_mode: .byte "SetGraphicsMode"
-text_ip_address:   .byte "IPAddress"
+text_ip_address = text_get_ip4 + 3
 
 text_boolean:     .byte "Boolean"
 text_byte_array:   .byte "ByteArray"
@@ -1044,10 +1045,10 @@ filesystem_instance_methods:
         .word handler_no_disk
         .word text_get_files
         .byte 8
-        .word handler_empty_list
+        .word handler_filesystem_get_files
         .word text_get_all_files
         .byte 11
-        .word handler_empty_list
+        .word handler_filesystem_get_files
         .word text_get_folders
         .byte 10
         .word handler_empty_list
@@ -1080,6 +1081,9 @@ folder_instance_methods:
         .word text_to_string
         .byte 8
         .word handler_object_class_to_string
+        .word text_get_class
+        .byte 8
+        .word handler_get_class
         .word 0
 file_instance_methods:
         .word text_read
@@ -1103,6 +1107,9 @@ file_instance_methods:
         .word text_to_string
         .byte 8
         .word handler_file_to_string
+        .word text_get_class
+        .byte 8
+        .word handler_get_class
         .word 0
 file_static_methods:
         .word text_open
@@ -1602,7 +1609,7 @@ ip_address_static_methods:
         .word handler_not_supported
         .word 0
 
-text_network_device: .byte "NetworkDevice"
+text_network_device = text_get_network_devices + 3
 text_network = text_network_device + 0
 text_network_connection: .byte "NetworkConnection"
 text_connect = text_network_connection + 7
@@ -2866,11 +2873,11 @@ device_graphics_object:  .res 2
 device_console_object:   .res 2
 device_keyboard_object:  .res 2
 device_clock_object:     .res 2
-device_partition_object:      .res 2
-device_file_system_object:        .res 2
+device_partition_object:  .res 2
 device_mode_object:      .res 2
-device_renderer_object:    .res 2
 device_audio_object:     .res 2
+device_file_system_object:  .res 2
+device_renderer_object:    .res 2
 boolean_true_object: .res 2
 boolean_false_object:.res 2
 all_devices_table:       .res 20
@@ -2878,10 +2885,10 @@ graphics_devices_table:  .res 4
 console_devices_table:   .res 4
 keyboard_devices_table:  .res 4
 clock_devices_table:     .res 4
-network_devices_table:   .res 2
-audio_devices_table:     .res 4
 partitions_table:     .res 4
 modes_table:     .res 4
+audio_devices_table:     .res 4
+network_devices_table:   .res 2
 .segment "EXTRA2"
 
 ; storage descriptors and scan list: drives 8, 9, 10, 11
@@ -2909,22 +2916,43 @@ name_drive9:  .byte "Disk Drive 9"
 name_drive10: .byte "Disk Drive 10"
 name_drive11: .byte "Disk Drive 11"
 
+init_desc_table:
+        .word graphics_device_descriptor
+        .word console_device_descriptor
+        .word keyboard_device_descriptor
+        .word clock_device_descriptor
+        .word partition_descriptor
+        .word display_mode_descriptor
+        .word audio_device_descriptor
+        .word file_system_descriptor
+        .word renderer_descriptor
+init_class_table:
+        .word vic2graphicsdevice_class
+        .word device_class
+        .word device_class
+        .word device_class
+        .word partition_class
+        .word displaymode_class
+        .word sidaudiodevice_class
+        .word commodorefilesystem_class
+        .word vic2renderer_class
+
 devices_initialize:
         lda device_ready
         beq :+
-        jmp devices_initialize_done
-        :
+        rts
+:
         lda #1
         sta device_ready
         ; booleans
+        lda #1
+        sta zpE
+        lsr a
+        sta zpE+1
         lda #<boolean_true_data
         sta zpPtr
         lda #>boolean_true_data
         sta zpPtr+1
-        lda #1
-        sta zpE
-        lda #0
-        sta zpE+1
         lda #<boolean_class
         ldx #>boolean_class
         jsr new_object_span
@@ -2936,10 +2964,6 @@ devices_initialize:
         sta zpPtr
         lda #>boolean_false_data
         sta zpPtr+1
-        lda #1
-        sta zpE
-        lda #0
-        sta zpE+1
         lda #<boolean_class
         ldx #>boolean_class
         jsr new_object_span
@@ -2947,183 +2971,57 @@ devices_initialize:
         sta boolean_false_object
         lda zpResult+1
         sta boolean_false_object+1
-        ; graphics
-        lda #<graphics_device_descriptor
+        ; create the device objects in slot order
+        ldx #0
+init_device_loop:
+        txa
+        pha
+        lda init_desc_table,x
         sta zpPtr
-        lda #>graphics_device_descriptor
+        lda init_desc_table+1,x
         sta zpPtr+1
-        lda #<vic2graphicsdevice_class
-        ldx #>vic2graphicsdevice_class
+        lda init_class_table,x
+        sta D4
+        lda init_class_table+1,x
+        tax
+        lda D4
         jsr new_device
+        pla
+        tax
         lda zpResult
-        sta device_graphics_object
+        sta device_graphics_object,x
         lda zpResult+1
-        sta device_graphics_object+1
-        ; console
-        lda #<console_device_descriptor
-        sta zpPtr
-        lda #>console_device_descriptor
-        sta zpPtr+1
-        lda #<device_class
-        ldx #>device_class
-        jsr new_device
-        lda zpResult
-        sta device_console_object
-        lda zpResult+1
-        sta device_console_object+1
-        ; keyboard
-        lda #<keyboard_device_descriptor
-        sta zpPtr
-        lda #>keyboard_device_descriptor
-        sta zpPtr+1
-        lda #<device_class
-        ldx #>device_class
-        jsr new_device
-        lda zpResult
-        sta device_keyboard_object
-        lda zpResult+1
-        sta device_keyboard_object+1
-        ; clock
-        lda #<clock_device_descriptor
-        sta zpPtr
-        lda #>clock_device_descriptor
-        sta zpPtr+1
-        lda #<device_class
-        ldx #>device_class
-        jsr new_device
-        lda zpResult
-        sta device_clock_object
-        lda zpResult+1
-        sta device_clock_object+1
-        ; partition, filesystem, mode, renderer
-        lda #<partition_descriptor
-        sta zpPtr
-        lda #>partition_descriptor
-        sta zpPtr+1
-        lda #<partition_class
-        ldx #>partition_class
-        jsr new_device
-        lda zpResult
-        sta device_partition_object
-        lda zpResult+1
-        sta device_partition_object+1
-        lda #<file_system_descriptor
-        sta zpPtr
-        lda #>file_system_descriptor
-        sta zpPtr+1
-        lda #<commodorefilesystem_class
-        ldx #>commodorefilesystem_class
-        jsr new_device
-        lda zpResult
-        sta device_file_system_object
-        lda zpResult+1
-        sta device_file_system_object+1
-        lda #<display_mode_descriptor
-        sta zpPtr
-        lda #>display_mode_descriptor
-        sta zpPtr+1
-        lda #<displaymode_class
-        ldx #>displaymode_class
-        jsr new_device
-        lda zpResult
-        sta device_mode_object
-        lda zpResult+1
-        sta device_mode_object+1
-        lda #<renderer_descriptor
-        sta zpPtr
-        lda #>renderer_descriptor
-        sta zpPtr+1
-        lda #<vic2renderer_class
-        ldx #>vic2renderer_class
-        jsr new_device
-        lda zpResult
-        sta device_renderer_object
-        lda zpResult+1
-        sta device_renderer_object+1
-        lda #<audio_device_descriptor
-        sta zpPtr
-        lda #>audio_device_descriptor
-        sta zpPtr+1
-        lda #<sidaudiodevice_class
-        ldx #>sidaudiodevice_class
-        jsr new_device
-        lda zpResult
-        sta device_audio_object
-        lda zpResult+1
-        sta device_audio_object+1
-        ; tables (storage slots are filled by storage_scan_bus)
-        lda device_graphics_object
-        sta all_devices_table
-        lda device_graphics_object+1
-        sta all_devices_table+1
-        lda device_console_object
-        sta all_devices_table+2
-        lda device_console_object+1
-        sta all_devices_table+3
-        lda device_keyboard_object
-        sta all_devices_table+4
-        lda device_keyboard_object+1
-        sta all_devices_table+5
-        lda device_clock_object
-        sta all_devices_table+6
-        lda device_clock_object+1
-        sta all_devices_table+7
+        sta device_graphics_object+1,x
+        inx
+        inx
+        cpx #18
+        bne init_device_loop
+        ; all devices table: graphics, console, keyboard, clock, audio
+        ldx #7
+:       lda device_graphics_object,x
+        sta all_devices_table,x
+        dex
+        bpl :-
         lda device_audio_object
         sta all_devices_table+8
         lda device_audio_object+1
         sta all_devices_table+9
-        lda device_graphics_object
-        sta graphics_devices_table
-        lda device_graphics_object+1
-        sta graphics_devices_table+1
-        lda #0
-        sta graphics_devices_table+2
-        sta graphics_devices_table+3
-        lda device_console_object
-        sta console_devices_table
-        lda device_console_object+1
-        sta console_devices_table+1
-        lda #0
-        sta console_devices_table+2
-        sta console_devices_table+3
-        lda device_keyboard_object
-        sta keyboard_devices_table
-        lda device_keyboard_object+1
-        sta keyboard_devices_table+1
-        lda #0
-        sta keyboard_devices_table+2
-        sta keyboard_devices_table+3
-        lda device_clock_object
-        sta clock_devices_table
-        lda device_clock_object+1
-        sta clock_devices_table+1
-        lda #0
-        sta clock_devices_table+2
-        sta clock_devices_table+3
-        lda #0
-        sta network_devices_table
-        sta network_devices_table+1
-        lda device_audio_object
-        sta audio_devices_table
-        lda device_audio_object+1
-        sta audio_devices_table+1
-        lda #0
-        sta audio_devices_table+2
-        sta audio_devices_table+3
-        lda device_partition_object
-        sta partitions_table
-        lda device_partition_object+1
-        sta partitions_table+1
-        lda #0
-        sta partitions_table+2
-        sta partitions_table+3
-        lda device_mode_object
-        sta modes_table
-        lda device_mode_object+1
-        sta modes_table+1
-        lda #0
-        sta modes_table+2
-        sta modes_table+3
+        ; one-device category tables, in object slot order 0..6
+        ldx #0
+        ldy #0
+init_category_loop:
+        lda device_graphics_object,x
+        sta graphics_devices_table,y
+        lda device_graphics_object+1,x
+        sta graphics_devices_table+1,y
+        inx
+        inx
+        tya
+        clc
+        adc #4
+        tay
+        cpx #14
+        bne init_category_loop
         jsr storage_initialize_drives
 devices_initialize_done:
         rts
