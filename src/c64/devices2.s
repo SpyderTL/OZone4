@@ -93,7 +93,7 @@ V7       = $ae
 .import array_class, objectarray_class, method_class, handler_class_get_methods
 .import this_is_array, print_object
 .import handler_get_class, handler_string_length
-.import handler_file_open, handler_file_read_bytes, handler_file_get_reader, handler_file_to_string
+.import handler_file_read_bytes, handler_file_get_reader, handler_file_to_string
 .import handler_cbmfilereader_get_position, handler_cbmfilereader_set_position
 .import handler_cbmfilereader_skip, handler_cbmfilereader_read_byte
 .import handler_cbmfilereader_read_array, handler_cbmfilereader_to_string
@@ -958,7 +958,7 @@ file_class:
         .byte 4, 0
         .word 0
         .word file_instance_methods
-        .word file_static_methods
+        .word 0
         .word 0, 0, 0
 cbmfile_class:
         .word text_cbm_file
@@ -1092,11 +1092,6 @@ file_instance_methods:
         .byte 8
         .word handler_get_class
         .word 0
-file_static_methods:
-        .word text_open
-        .byte 4
-        .word handler_file_open
-        .word 0
 cbmfilereader_instance_methods:
         .word text_get_position
         .byte 11
@@ -1145,7 +1140,6 @@ text_read = text_read_block + 0
 text_write = text_get_writer + 3
 text_close: .byte "Close"
 text_lines: .byte "Lines"
-text_open: .byte "Open"
 text_read_bytes: .byte "ReadBytes"
 text_cbm_file: .byte "CbmFile"
 text_cbm_file_reader: .byte "CbmFileReader"

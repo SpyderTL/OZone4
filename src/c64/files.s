@@ -3,13 +3,13 @@
 
 .include "zero.inc"
 
-.export handler_file_open, handler_file_read_bytes, handler_file_get_reader, handler_file_to_string
+.export handler_file_read_bytes, handler_file_get_reader, handler_file_to_string
 .export handler_cbmfilereader_get_position, handler_cbmfilereader_set_position
 .export handler_cbmfilereader_skip, handler_cbmfilereader_read_byte
 .export handler_cbmfilereader_read_array, handler_cbmfilereader_to_string
 .export handler_storage_read_block, handler_filesystem_get_files
 
-.import string_argument, integer_argument, integer_result, return_this, span_get_this, object_new, set_span
+.import integer_argument, integer_result, return_this, span_get_this, object_new, set_span
 .import allocate_bytes, string_class, cbmfile_class, cbmfilereader_class, bytearray_class
 .import make_object_list, is_error, make_string, memory_copy, integer16_to_string
 .import message_clear, message_add_zero_terminated, message_add_memory, message_buffer, message_pointer
@@ -77,49 +77,10 @@ dir_buffer:        .res 256
 
 .segment "LOW"
 
-string_file_open_failed: .byte "Open failed", 0
 string_file_read_failed: .byte "File read failed", 0
 block_command: .byte "U1 2 0 00 00"
 
 .segment "LOW"
-
-; ---------------------------------------------------------------
-; File.Open(path): validate path and return a CbmFile object.
-handler_file_open:
-        jsr string_argument
-        bcc file_open_have_path
-        rts
-file_open_have_path:
-        lda zpA
-        sta file_path_pointer
-        lda zpA+1
-        sta file_path_pointer+1
-        lda zpCount
-        sta file_path_length
-        lda zpCount+1
-        sta file_path_length+1
-        jsr file_open_for_reading
-        bcc file_open_ok
-        lda #<string_file_open_failed
-        ldx #>string_file_open_failed
-        jmp error_message
-file_open_ok:
-        jsr file_close_channel
-        lda #<cbmfile_class
-        ldx #>cbmfile_class
-        jsr object_new
-        bcs file_open_out_of_memory
-        lda file_path_pointer
-        sta zpC
-        lda file_path_pointer+1
-        sta zpC+1
-        lda file_path_length
-        sta zpCount
-        lda file_path_length+1
-        sta zpCount+1
-        jmp set_span
-file_open_out_of_memory:
-        jmp error_out_of_memory
 
 ; ---------------------------------------------------------------
 ; StorageDevice.ReadBlock(index): read one 256-byte block with U1.
