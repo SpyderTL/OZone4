@@ -69,7 +69,7 @@ V7       = $ae
 
 .export list_class, objectlist_class, boolean_class, bytearray_class, array_instance_methods
 .export device_class, storagedevice_class, removablestorage_class, partition_class
-.export filesystem_class, commodorefilesystem_class, folder_class, file_class
+.export filesystem_class, cbmfilesystem_class, folder_class, file_class, cbmfile_class, cbmfilereader_class
 .export graphicsdevice_class, vic2graphicsdevice_class, displaymode_class
 .export renderer_class, vic2renderer_class, consolerenderer_class
 .export image_class, imagerenderer_class
@@ -93,7 +93,10 @@ V7       = $ae
 .import array_class, objectarray_class, method_class, handler_class_get_methods
 .import this_is_array, print_object
 .import handler_get_class, handler_string_length
-.import handler_file_open, handler_file_read, handler_file_close, handler_file_to_string
+.import handler_file_open, handler_file_read_bytes, handler_file_get_reader, handler_file_to_string
+.import handler_cbmfilereader_get_position, handler_cbmfilereader_set_position
+.import handler_cbmfilereader_skip, handler_cbmfilereader_read_byte
+.import handler_cbmfilereader_read_array, handler_cbmfilereader_to_string
 .import handler_filesystem_get_files
 .import handler_storage_read_block
 
@@ -936,9 +939,9 @@ filesystem_class:
         .word filesystem_instance_methods
         .word 0
         .word 0, 0, 0
-commodorefilesystem_class:
-        .word text_commodore_file_system
-        .byte 19, 0
+cbmfilesystem_class:
+        .word text_cbm_file_system
+        .byte 13, 0
         .word filesystem_class
         .word instance_methods_empty
         .word 0
@@ -956,6 +959,20 @@ file_class:
         .word 0
         .word file_instance_methods
         .word file_static_methods
+        .word 0, 0, 0
+cbmfile_class:
+        .word text_cbm_file
+        .byte 7, 0
+        .word file_class
+        .word instance_methods_empty
+        .word 0
+        .word 0, 0, 0
+cbmfilereader_class:
+        .word text_cbm_file_reader
+        .byte 13, 0
+        .word 0
+        .word cbmfilereader_instance_methods
+        .word 0
         .word 0, 0, 0
 
 storage_device_instance_methods:
@@ -1053,21 +1070,18 @@ folder_instance_methods:
         .word handler_get_class
         .word 0
 file_instance_methods:
-        .word text_read
-        .byte 4
-        .word handler_file_read
+        .word text_read_bytes
+        .byte 9
+        .word handler_file_read_bytes
         .word text_write
         .byte 5
         .word handler_no_disk
-        .word text_close
-        .byte 5
-        .word handler_file_close
         .word text_lines
         .byte 5
         .word handler_empty_list
         .word text_get_reader
         .byte 9
-        .word handler_no_disk
+        .word handler_file_get_reader
         .word text_get_writer
         .byte 9
         .word handler_no_disk
@@ -1083,11 +1097,34 @@ file_static_methods:
         .byte 4
         .word handler_file_open
         .word 0
+cbmfilereader_instance_methods:
+        .word text_get_position
+        .byte 11
+        .word handler_cbmfilereader_get_position
+        .word text_set_position
+        .byte 11
+        .word handler_cbmfilereader_set_position
+        .word text_skip
+        .byte 4
+        .word handler_cbmfilereader_skip
+        .word text_read_byte
+        .byte 8
+        .word handler_cbmfilereader_read_byte
+        .word text_read_array
+        .byte 9
+        .word handler_cbmfilereader_read_array
+        .word text_to_string
+        .byte 8
+        .word handler_cbmfilereader_to_string
+        .word text_get_class
+        .byte 8
+        .word handler_get_class
+        .word 0
 
 text_storage_device: .byte "StorageDevice"
 text_removable_storage: .byte "RemovableStorage"
-text_commodore_file_system: .byte "CommodoreFileSystem"
-text_file_system = text_commodore_file_system + 9
+text_cbm_file_system: .byte "CbmFileSystem"
+text_file_system = text_cbm_file_system + 3
 text_get_partitions: .byte "GetPartitions"
 text_partition = text_get_partitions + 3
 text_get_folders: .byte "GetFolders"
@@ -1109,6 +1146,14 @@ text_write = text_get_writer + 3
 text_close: .byte "Close"
 text_lines: .byte "Lines"
 text_open: .byte "Open"
+text_read_bytes: .byte "ReadBytes"
+text_cbm_file: .byte "CbmFile"
+text_cbm_file_reader: .byte "CbmFileReader"
+text_get_position: .byte "GetPosition"
+text_set_position: .byte "SetPosition"
+text_skip: .byte "Skip"
+text_read_byte: .byte "ReadByte"
+text_read_array: .byte "ReadArray"
 
 string_no_disk: .byte "No disk in drive", 0
 handler_no_disk:
@@ -4342,7 +4387,7 @@ init_class_table:
         .word partition_class
         .word displaymode_class
         .word sidaudiodevice_class
-        .word commodorefilesystem_class
+        .word cbmfilesystem_class
         .word vic2renderer_class
 
 devices_initialize:

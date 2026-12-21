@@ -3,12 +3,15 @@
 
 .include "zero.inc"
 
-.export handler_file_open, handler_file_read, handler_file_close, handler_file_to_string
+.export handler_file_open, handler_file_read_bytes, handler_file_get_reader, handler_file_to_string
+.export handler_cbmfilereader_get_position, handler_cbmfilereader_set_position
+.export handler_cbmfilereader_skip, handler_cbmfilereader_read_byte
+.export handler_cbmfilereader_read_array, handler_cbmfilereader_to_string
 .export handler_storage_read_block, handler_filesystem_get_files
 
-.import string_argument, integer_argument, return_this, span_get_this, object_new, set_span
-.import allocate_bytes, string_class, file_class, bytearray_class
-.import make_object_list, is_error, make_string
+.import string_argument, integer_argument, integer_result, return_this, span_get_this, object_new, set_span
+.import allocate_bytes, string_class, cbmfile_class, cbmfilereader_class, bytearray_class
+.import make_object_list, is_error, make_string, memory_copy, integer16_to_string
 .import message_clear, message_add_zero_terminated, message_add_memory, message_buffer, message_pointer
 .import error_message, error_index_range, error_out_of_memory
 .import iec_send_command_byte, iec_release_bus, iec_delay_short
@@ -20,7 +23,6 @@ FILE_CHANNEL = 0
 DATA_END_HIGH = >DATAEND
 
 ; file state lives in the free zero page area
-file_open_flag     = $a0
 file_eoi_flag      = $a1
 file_send_eoi      = $a2
 file_bit_count     = $a3
@@ -52,6 +54,24 @@ dir_sector         = $7f
 dir_next_track     = $96
 dir_entries        = $bc
 
+; CbmFileReader scratch
+fr_count           = $6c
+fr_counth          = $6d
+fr_pos             = $6e
+fr_posh            = $6f
+fr_end             = $70
+fr_endh            = $71
+fr_len             = $72
+fr_lenh            = $73
+fr_obj             = $74
+fr_objh            = $75
+fr_src             = $76
+fr_srch            = $77
+fr_dst             = $78
+fr_dsth            = $79
+fr_reader          = $7a
+fr_readerh         = $7b
+
 .segment "BSS"
 dir_buffer:        .res 256
 
@@ -64,7 +84,7 @@ block_command: .byte "U1 2 0 00 00"
 .segment "LOW"
 
 ; ---------------------------------------------------------------
-; File.Open(path): open channel 0 on drive 8 for reading and check status.
+; File.Open(path): validate path and return a CbmFile object.
 handler_file_open:
         jsr string_argument
         bcc file_open_have_path
@@ -78,58 +98,17 @@ file_open_have_path:
         sta file_path_length
         lda zpCount+1
         sta file_path_length+1
-
-        lda file_open_flag
-        beq file_open_not_open
+        jsr file_open_for_reading
+        bcc file_open_ok
+        lda #<string_file_open_failed
+        ldx #>string_file_open_failed
+        jmp error_message
+file_open_ok:
         jsr file_close_channel
-        lda #0
-        sta file_open_flag
-file_open_not_open:
-        lda #$28
-        jsr iec_send_command_byte
-        bcc :+
-        jmp file_open_error
-:
-        lda #$f0
-        jsr iec_send_command_byte
-        bcc :+
-        jmp file_open_error
-:
-        lda IEC_DD00
-        and #$f7
-        sta IEC_DD00
-
-        lda file_path_pointer
-        sta file_send_pointer
-        lda file_path_pointer+1
-        sta file_send_pointer+1
-        lda file_path_length
-        sta file_send_length
-        lda file_path_length+1
-        sta file_send_length+1
-        jsr file_send_stream
-        bcc :+
-        jmp file_open_error
-:
-        lda #$3f
-        jsr iec_send_command_byte
-        bcc :+
-        jmp file_open_error
-:
-        jsr iec_release_bus
-
-        ; Read the status channel and require "00".
-        jsr file_read_status
-        bcs file_open_error
-
-        lda #1
-        sta file_open_flag
-        lda #<file_class
-        ldx #>file_class
+        lda #<cbmfile_class
+        ldx #>cbmfile_class
         jsr object_new
-        bcc :+
-        jmp file_open_out_of_memory
-:
+        bcs file_open_out_of_memory
         lda file_path_pointer
         sta zpC
         lda file_path_pointer+1
@@ -140,95 +119,7 @@ file_open_not_open:
         sta zpCount+1
         jmp set_span
 file_open_out_of_memory:
-        jsr file_close_channel
-        lda #0
-        sta file_open_flag
         jmp error_out_of_memory
-file_open_error:
-        jsr iec_release_bus
-        lda #<string_file_open_failed
-        ldx #>string_file_open_failed
-        jmp error_message
-
-; ---------------------------------------------------------------
-; File.Read(): read bytes to end of stream and return a String.
-handler_file_read:
-        lda file_open_flag
-        bne file_read_is_open
-        jmp file_read_error
-file_read_is_open:
-        lda #$48
-        jsr iec_send_command_byte
-        bcc :+
-        jmp file_read_failure
-:
-        lda #$60
-        jsr iec_send_command_byte
-        bcc :+
-        jmp file_read_failure
-:
-        jsr file_prepare_to_read
-        bcc :+
-        jmp file_read_failure
-:
-
-        lda zpHeapData
-        sta file_read_start
-        lda zpHeapData+1
-        sta file_read_start+1
-        lda #0
-        sta file_read_length
-        sta file_read_length+1
-file_read_loop:
-        jsr iec_receive_byte
-        bcc :+
-        jmp file_read_failure
-:
-        lda zpHeapData+1
-        cmp #DATA_END_HIGH
-        bcc :+
-        jmp file_read_failure
-:
-        lda file_iec_byte
-        ldy #0
-        sta (zpHeapData),y
-        inc zpHeapData
-        bne :+
-        inc zpHeapData+1
-:
-        inc file_read_length
-        bne :+
-        inc file_read_length+1
-:
-        lda file_eoi_flag
-        beq file_read_loop
-
-        jsr file_close_channel
-        lda #0
-        sta file_open_flag
-        lda #<string_class
-        ldx #>string_class
-        jsr object_new
-        bcs file_read_out_of_memory
-        lda file_read_start
-        sta zpC
-        lda file_read_start+1
-        sta zpC+1
-        lda file_read_length
-        sta zpCount
-        lda file_read_length+1
-        sta zpCount+1
-        jmp set_span
-file_read_out_of_memory:
-        jmp error_out_of_memory
-file_read_failure:
-        jsr file_close_channel
-        lda #0
-        sta file_open_flag
-file_read_error:
-        lda #<string_file_read_failed
-        ldx #>string_file_read_failed
-        jmp error_message
 
 ; ---------------------------------------------------------------
 ; StorageDevice.ReadBlock(index): read one 256-byte block with U1.
@@ -367,8 +258,8 @@ dir_copy_loop:
         dex
         bne dir_copy_loop
 
-        lda #<file_class
-        ldx #>file_class
+        lda #<cbmfile_class
+        ldx #>cbmfile_class
         jsr object_new
         bcc :+
         jmp dir_out_of_memory
@@ -631,17 +522,6 @@ dir_read_failed:
 
 .segment "LOW"
 
-; ---------------------------------------------------------------
-; File.Close()
-handler_file_close:
-        lda file_open_flag
-        beq file_close_done
-        jsr file_close_channel
-        lda #0
-        sta file_open_flag
-file_close_done:
-        jmp return_this
-
 ; File.ToString(): the path.
 handler_file_to_string:
         jsr span_get_this
@@ -883,3 +763,457 @@ file_receive_done:
         lda file_iec_byte
         clc
         rts
+
+.segment "EXTRA2"
+
+; Open the file named by file_path_pointer/file_path_length on drive 8.
+; On success channel 0 remains open for reading. Carry set on failure.
+file_open_for_reading:
+        lda #$28
+        jsr iec_send_command_byte
+        bcs file_open_for_reading_fail
+        lda #$f0
+        jsr iec_send_command_byte
+        bcs file_open_for_reading_fail
+        lda IEC_DD00
+        and #$f7
+        sta IEC_DD00
+        lda file_path_pointer
+        sta file_send_pointer
+        lda file_path_pointer+1
+        sta file_send_pointer+1
+        lda file_path_length
+        sta file_send_length
+        lda file_path_length+1
+        sta file_send_length+1
+        jsr file_send_stream
+        bcs file_open_for_reading_fail
+        lda #$3f
+        jsr iec_send_command_byte
+        bcs file_open_for_reading_fail
+        jsr iec_release_bus
+        jsr file_read_status
+        bcs file_open_for_reading_fail
+        clc
+        rts
+file_open_for_reading_fail:
+        jsr file_close_channel
+        sec
+        rts
+
+; File.ReadBytes(): read the entire file and return a ByteArray.
+handler_file_read_bytes:
+        jsr span_get_this
+        lda zpA
+        sta file_path_pointer
+        lda zpA+1
+        sta file_path_pointer+1
+        lda zpCount
+        sta file_path_length
+        lda zpCount+1
+        sta file_path_length+1
+        jsr file_open_for_reading
+        bcc file_read_bytes_open
+        jmp file_read_bytes_error
+file_read_bytes_open:
+        lda #$48
+        jsr iec_send_command_byte
+        bcc :+
+        jmp file_read_bytes_failure
+:
+        lda #$60
+        jsr iec_send_command_byte
+        bcc :+
+        jmp file_read_bytes_failure
+:
+        jsr file_prepare_to_read
+        bcc :+
+        jmp file_read_bytes_failure
+:
+        lda zpHeapData
+        sta file_read_start
+        lda zpHeapData+1
+        sta file_read_start+1
+        lda #0
+        sta file_read_length
+        sta file_read_length+1
+file_read_bytes_loop:
+        jsr iec_receive_byte
+        bcc :+
+        jmp file_read_bytes_failure
+:
+        lda zpHeapData+1
+        cmp #DATA_END_HIGH
+        bcc :+
+        jmp file_read_bytes_failure
+:
+        lda file_iec_byte
+        ldy #0
+        sta (zpHeapData),y
+        inc zpHeapData
+        bne :+
+        inc zpHeapData+1
+:
+        inc file_read_length
+        bne :+
+        inc file_read_length+1
+:
+        lda file_eoi_flag
+        beq file_read_bytes_loop
+        jsr file_close_channel
+        lda file_read_start
+        sta zpC
+        lda file_read_start+1
+        sta zpC+1
+        lda file_read_length
+        sta zpCount
+        lda file_read_length+1
+        sta zpCount+1
+        lda #<bytearray_class
+        ldx #>bytearray_class
+        jsr object_new
+        bcs file_read_bytes_oom
+        jmp set_span
+file_read_bytes_oom:
+        jmp error_out_of_memory
+file_read_bytes_failure:
+        jsr file_close_channel
+file_read_bytes_error:
+        lda #<string_file_read_failed
+        ldx #>string_file_read_failed
+        jmp error_message
+
+; File.GetReader(): read the file and return a CbmFileReader.
+handler_file_get_reader:
+        jsr handler_file_read_bytes
+        jsr is_error
+        bcc :+
+        rts
+:
+        lda zpResult
+        sta fr_obj
+        lda zpResult+1
+        sta fr_objh
+        ldy #OBJ_LEN
+        lda (fr_obj),y
+        sta fr_len
+        iny
+        lda (fr_obj),y
+        sta fr_lenh
+        lda #6
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        jsr allocate_bytes
+        bcs file_get_reader_oom
+        lda zpC
+        sta fr_dst
+        lda zpC+1
+        sta fr_dsth
+        ldy #0
+        lda fr_obj
+        sta (fr_dst),y
+        iny
+        lda fr_objh
+        sta (fr_dst),y
+        iny
+        lda #0
+        sta (fr_dst),y
+        iny
+        sta (fr_dst),y
+        iny
+        lda fr_len
+        sta (fr_dst),y
+        iny
+        lda fr_lenh
+        sta (fr_dst),y
+        lda fr_dst
+        sta zpC
+        lda fr_dsth
+        sta zpC+1
+        lda #6
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        lda #<cbmfilereader_class
+        ldx #>cbmfilereader_class
+        jsr object_new
+        bcs file_get_reader_oom
+        jmp set_span
+file_get_reader_oom:
+        jmp error_out_of_memory
+
+; CbmFileReader.GetPosition()
+handler_cbmfilereader_get_position:
+        jsr span_get_this
+        ldy #2
+        lda (zpA),y
+        sta zpE
+        iny
+        lda (zpA),y
+        sta zpE+1
+        jmp integer_result
+
+; CbmFileReader.SetPosition(index)
+handler_cbmfilereader_set_position:
+        jsr integer_argument
+        bcc :+
+        rts
+:
+        lda zpF+1
+        bmi cbmfilereader_set_range
+        jsr span_get_this
+        ldy #4
+        lda (zpA),y
+        sta fr_len
+        iny
+        lda (zpA),y
+        sta fr_lenh
+        lda fr_len
+        sec
+        sbc zpF
+        lda fr_lenh
+        sbc zpF+1
+        bcc cbmfilereader_set_range
+        ldy #2
+        lda zpF
+        sta (zpA),y
+        iny
+        lda zpF+1
+        sta (zpA),y
+        jmp return_this
+cbmfilereader_set_range:
+        jmp error_index_range
+
+; CbmFileReader.Skip(length)
+handler_cbmfilereader_skip:
+        jsr integer_argument
+        bcc :+
+        rts
+:
+        lda zpF+1
+        bmi cbmfilereader_skip_range
+        jsr span_get_this
+        ldy #2
+        lda (zpA),y
+        sta fr_pos
+        iny
+        lda (zpA),y
+        sta fr_posh
+        clc
+        lda fr_pos
+        adc zpF
+        sta fr_end
+        lda fr_posh
+        adc zpF+1
+        sta fr_endh
+        bcs cbmfilereader_skip_range
+        ldy #4
+        lda (zpA),y
+        sta fr_len
+        iny
+        lda (zpA),y
+        sta fr_lenh
+        lda fr_len
+        sec
+        sbc fr_end
+        lda fr_lenh
+        sbc fr_endh
+        bcc cbmfilereader_skip_range
+        ldy #2
+        lda fr_end
+        sta (zpA),y
+        iny
+        lda fr_endh
+        sta (zpA),y
+        jmp return_this
+cbmfilereader_skip_range:
+        jmp error_index_range
+
+; CbmFileReader.ReadByte()
+handler_cbmfilereader_read_byte:
+        jsr span_get_this
+        ldy #2
+        lda (zpA),y
+        sta fr_pos
+        iny
+        lda (zpA),y
+        sta fr_posh
+        ldy #4
+        lda (zpA),y
+        sta fr_len
+        iny
+        lda (zpA),y
+        sta fr_lenh
+        lda fr_posh
+        cmp fr_lenh
+        bcc cbmfilereader_read_byte_ok
+        bne cbmfilereader_read_byte_range
+        lda fr_pos
+        cmp fr_len
+        bcs cbmfilereader_read_byte_range
+cbmfilereader_read_byte_ok:
+        ldy #0
+        lda (zpA),y
+        sta fr_obj
+        iny
+        lda (zpA),y
+        sta fr_objh
+        ldy #OBJ_START
+        lda (fr_obj),y
+        sta fr_src
+        iny
+        lda (fr_obj),y
+        sta fr_srch
+        clc
+        lda fr_src
+        adc fr_pos
+        sta fr_src
+        lda fr_srch
+        adc fr_posh
+        sta fr_srch
+        ldy #0
+        lda (fr_src),y
+        sta zpE
+        lda #0
+        sta zpE+1
+        inc fr_pos
+        bne :+
+        inc fr_posh
+:
+        ldy #2
+        lda fr_pos
+        sta (zpA),y
+        iny
+        lda fr_posh
+        sta (zpA),y
+        jmp integer_result
+cbmfilereader_read_byte_range:
+        jmp error_index_range
+
+; CbmFileReader.ReadArray(count)
+handler_cbmfilereader_read_array:
+        jsr integer_argument
+        bcc :+
+        rts
+:
+        lda zpF+1
+        bpl :+
+        jmp cbmfilereader_read_array_range
+:
+        lda zpF
+        sta fr_count
+        lda zpF+1
+        sta fr_counth
+        jsr span_get_this
+        lda zpA
+        sta fr_reader
+        lda zpA+1
+        sta fr_readerh
+        ldy #2
+        lda (zpA),y
+        sta fr_pos
+        iny
+        lda (zpA),y
+        sta fr_posh
+        ldy #4
+        lda (zpA),y
+        sta fr_len
+        iny
+        lda (zpA),y
+        sta fr_lenh
+        clc
+        lda fr_pos
+        adc fr_count
+        sta fr_end
+        lda fr_posh
+        adc fr_counth
+        sta fr_endh
+        bcc :+
+        jmp cbmfilereader_read_array_range
+:
+        lda fr_len
+        sec
+        sbc fr_end
+        lda fr_lenh
+        sbc fr_endh
+        bcs :+
+        jmp cbmfilereader_read_array_range
+:
+        ldy #0
+        lda (fr_reader),y
+        sta fr_obj
+        iny
+        lda (fr_reader),y
+        sta fr_objh
+        ldy #OBJ_START
+        lda (fr_obj),y
+        sta fr_src
+        iny
+        lda (fr_obj),y
+        sta fr_srch
+        clc
+        lda fr_src
+        adc fr_pos
+        sta fr_src
+        lda fr_srch
+        adc fr_posh
+        sta fr_srch
+        lda fr_count
+        sta zpCount
+        lda fr_counth
+        sta zpCount+1
+        jsr allocate_bytes
+        bcs cbmfilereader_read_array_oom
+        lda zpC
+        sta fr_dst
+        lda zpC+1
+        sta fr_dsth
+        lda fr_src
+        sta zpA
+        lda fr_srch
+        sta zpA+1
+        lda fr_dst
+        sta zpPtr
+        lda fr_dsth
+        sta zpPtr+1
+        lda fr_count
+        sta zpCount
+        lda fr_counth
+        sta zpCount+1
+        jsr memory_copy
+        lda #<bytearray_class
+        ldx #>bytearray_class
+        jsr object_new
+        bcs cbmfilereader_read_array_oom
+        lda fr_dst
+        sta zpC
+        lda fr_dsth
+        sta zpC+1
+        lda fr_count
+        sta zpCount
+        lda fr_counth
+        sta zpCount+1
+        jsr set_span
+        ldy #2
+        lda fr_end
+        sta (fr_reader),y
+        iny
+        lda fr_endh
+        sta (fr_reader),y
+        rts
+cbmfilereader_read_array_oom:
+        jmp error_out_of_memory
+cbmfilereader_read_array_range:
+        jmp error_index_range
+
+; CbmFileReader.ToString(): the position.
+handler_cbmfilereader_to_string:
+        jsr span_get_this
+        ldy #2
+        lda (zpA),y
+        sta zpE
+        iny
+        lda (zpA),y
+        sta zpE+1
+        jmp integer16_to_string

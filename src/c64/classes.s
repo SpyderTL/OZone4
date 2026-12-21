@@ -6,7 +6,7 @@
 .import array_class, objectarray_class, method_class, handler_class_get_methods
 .import list_class, objectlist_class, boolean_class, bytearray_class
 .import device_class, storagedevice_class, removablestorage_class, partition_class
-.import filesystem_class, commodorefilesystem_class, folder_class, file_class
+.import filesystem_class, cbmfilesystem_class, folder_class, file_class, cbmfile_class, cbmfilereader_class
 .import graphicsdevice_class, vic2graphicsdevice_class, displaymode_class
 .import renderer_class, vic2renderer_class, consolerenderer_class
 .import image_class, imagerenderer_class
@@ -119,9 +119,11 @@ class_list:
         .word removablestorage_class
         .word partition_class
         .word filesystem_class
-        .word commodorefilesystem_class
+        .word cbmfilesystem_class
         .word folder_class
         .word file_class
+        .word cbmfile_class
+        .word cbmfilereader_class
         .word graphicsdevice_class
         .word vic2graphicsdevice_class
         .word displaymode_class
