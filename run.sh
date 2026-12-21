@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build only the PRG image, put it on a D64 disk, mount the disk in VICE,
 # and autostart the OS from drive 8.
-# Extra arguments go to VICE, for example: ./run-prg.sh -warp
+# Extra arguments go to VICE, for example: ./run.sh -warp
 set -e
 cd "$(dirname "$0")"
 
