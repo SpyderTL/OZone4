@@ -1240,7 +1240,7 @@ partition_descriptor:
 file_system_descriptor:
         .byte 0,0,0,0,0,0,0,0
 display_mode_descriptor:
-        .word 0, 320, 200, 16
+        .word 0, 320, 200, 2
 renderer_descriptor:
         .byte 0,0,0,0,0,0,0,0
 name_drive8: .byte "Disk Drive 8"
@@ -1430,7 +1430,7 @@ image_static_methods:
         .word 0
 text_image_renderer: .byte "ImageRenderer"
 text_image = text_image_renderer
-string_mode_text: .byte "320x200, 16 colors"
+string_mode_text: .byte "320x200, 2 colors"
 string_mode_error_1: .byte "Graphics mode ", 0
 string_mode_error_2: .byte "x", 0
 string_mode_error_3: .byte " with ", 0
@@ -3195,7 +3195,7 @@ handler_graphics_set_mode:
         ldy #3
         jsr get_int_args
         bcs handler_graphics_set_mode_done
-        ; match 320, 200, 16
+        ; match 320, 200, 2
         lda D0
         cmp #$40
         bne handler_graphics_set_mode_bad
@@ -3208,7 +3208,7 @@ handler_graphics_set_mode:
         lda D1H
         bne handler_graphics_set_mode_bad
         lda D2
-        cmp #16
+        cmp #2
         bne handler_graphics_set_mode_bad
         lda D2H
         bne handler_graphics_set_mode_bad
@@ -3299,7 +3299,7 @@ handler_display_mode_to_string:
         sta zpA
         lda #>string_mode_text
         sta zpA+1
-        lda #18
+        lda #17
         sta zpCount
         lda #0
         sta zpCount+1
