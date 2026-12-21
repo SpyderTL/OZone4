@@ -5620,6 +5620,49 @@ sid_probe_active_yes:
         sec
         rts
 
+sid_long_delay:
+        ldy #10
+sid_long_delay_outer:
+        ldx #0
+sid_long_delay_inner:
+        dex
+        bne sid_long_delay_inner
+        dey
+        bne sid_long_delay_outer
+        rts
+
+sid_probe_envelope:
+        ldy #$13
+        lda #$00
+        sta (D8),y
+        iny
+        lda #$50
+        sta (D8),y
+        ldy #$12
+        lda #$00
+        sta (D8),y
+        lda #$01
+        sta (D8),y
+        jsr sid_long_delay
+        ldy #$1c
+        lda (D8),y
+        and #$f0
+        cmp #$50
+        bne sid_probe_envelope_bad
+        ldy #$12
+        lda #$00
+        sta (D8),y
+        jsr sid_long_delay
+        ldy #$1c
+        lda (D8),y
+        beq sid_probe_envelope_ok
+sid_probe_envelope_bad:
+        clc
+        rts
+sid_probe_envelope_ok:
+        sec
+        rts
+
 sid_osc_changing:
         jsr sid_delay
         ldy #$1b
@@ -5682,6 +5725,14 @@ sid_scan_accept:
         sta D8
         lda D10H
         sta D8H
+        jsr sid_probe_envelope
+        bcs :+
+        jmp sid_scan_next_candidate
+:
+        lda D10
+        sta D8
+        lda D10H
+        sta D8H
         jsr sid_config_noise
         ldy sid_found_count
         tya
@@ -5717,6 +5768,14 @@ sid_scan_next_candidate:
 :
         lda D10H
         cmp #$d8
+        bne :+
+        lda #$00
+        sta D10
+        lda #$de
+        sta D10H
+:
+        lda D10H
+        cmp #$e0
         beq :+
         jmp sid_scan_candidate_loop
 :
