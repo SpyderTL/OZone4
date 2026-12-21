@@ -844,23 +844,12 @@ file_read_bytes_error:
         ldx #>string_file_read_failed
         jmp error_message
 
-; File.GetReader(): read the file and return a CbmFileReader.
+; File.GetReader(): create a CbmFileReader at position 0 without disk I/O.
 handler_file_get_reader:
-        jsr handler_file_read_bytes
-        jsr is_error
-        bcc :+
-        rts
-:
-        lda zpResult
+        lda zpThis
         sta fr_obj
-        lda zpResult+1
+        lda zpThis+1
         sta fr_objh
-        ldy #OBJ_LEN
-        lda (fr_obj),y
-        sta fr_len
-        iny
-        lda (fr_obj),y
-        sta fr_lenh
         lda #6
         sta zpCount
         lda #0
@@ -883,10 +872,8 @@ handler_file_get_reader:
         iny
         sta (fr_dst),y
         iny
-        lda fr_len
         sta (fr_dst),y
         iny
-        lda fr_lenh
         sta (fr_dst),y
         lda fr_dst
         sta zpC
@@ -903,6 +890,49 @@ handler_file_get_reader:
         jmp set_span
 file_get_reader_oom:
         jmp error_out_of_memory
+
+; Load the reader's file on first read. zpThis is the reader. Carry set on
+; failure, with zpResult holding the Error object.
+file_reader_ensure_loaded:
+        jsr span_get_this
+        lda zpA
+        sta fr_reader
+        lda zpA+1
+        sta fr_readerh
+        ldy #4
+        lda (fr_reader),y
+        iny
+        ora (fr_reader),y
+        bne file_reader_loaded_ok
+        lda zpThis
+        sta fr_src
+        lda zpThis+1
+        sta fr_srch
+        ldy #0
+        lda (fr_reader),y
+        sta zpThis
+        iny
+        lda (fr_reader),y
+        sta zpThis+1
+        jsr handler_file_read_bytes
+        lda fr_src
+        sta zpThis
+        lda fr_srch
+        sta zpThis+1
+        jsr is_error
+        bcc :+
+        sec
+        rts
+:
+        ldy #4
+        lda zpResult
+        sta (fr_reader),y
+        iny
+        lda zpResult+1
+        sta (fr_reader),y
+file_reader_loaded_ok:
+        clc
+        rts
 
 ; CbmFileReader.GetPosition()
 handler_cbmfilereader_get_position:
@@ -924,18 +954,6 @@ handler_cbmfilereader_set_position:
         lda zpF+1
         bmi cbmfilereader_set_range
         jsr span_get_this
-        ldy #4
-        lda (zpA),y
-        sta fr_len
-        iny
-        lda (zpA),y
-        sta fr_lenh
-        lda fr_len
-        sec
-        sbc zpF
-        lda fr_lenh
-        sbc zpF+1
-        bcc cbmfilereader_set_range
         ldy #2
         lda zpF
         sta (zpA),y
@@ -969,18 +987,6 @@ handler_cbmfilereader_skip:
         adc zpF+1
         sta fr_endh
         bcs cbmfilereader_skip_range
-        ldy #4
-        lda (zpA),y
-        sta fr_len
-        iny
-        lda (zpA),y
-        sta fr_lenh
-        lda fr_len
-        sec
-        sbc fr_end
-        lda fr_lenh
-        sbc fr_endh
-        bcc cbmfilereader_skip_range
         ldy #2
         lda fr_end
         sta (zpA),y
@@ -993,6 +999,10 @@ cbmfilereader_skip_range:
 
 ; CbmFileReader.ReadByte()
 handler_cbmfilereader_read_byte:
+        jsr file_reader_ensure_loaded
+        bcc :+
+        rts
+:
         jsr span_get_this
         ldy #2
         lda (zpA),y
@@ -1002,9 +1012,15 @@ handler_cbmfilereader_read_byte:
         sta fr_posh
         ldy #4
         lda (zpA),y
-        sta fr_len
+        sta fr_obj
         iny
         lda (zpA),y
+        sta fr_objh
+        ldy #OBJ_LEN
+        lda (fr_obj),y
+        sta fr_len
+        iny
+        lda (fr_obj),y
         sta fr_lenh
         lda fr_posh
         cmp fr_lenh
@@ -1014,12 +1030,6 @@ handler_cbmfilereader_read_byte:
         cmp fr_len
         bcs cbmfilereader_read_byte_range
 cbmfilereader_read_byte_ok:
-        ldy #0
-        lda (zpA),y
-        sta fr_obj
-        iny
-        lda (zpA),y
-        sta fr_objh
         ldy #OBJ_START
         lda (fr_obj),y
         sta fr_src
@@ -1066,22 +1076,32 @@ handler_cbmfilereader_read_array:
         sta fr_count
         lda zpF+1
         sta fr_counth
+        jsr file_reader_ensure_loaded
+        bcc :+
+        rts
+:
         jsr span_get_this
         lda zpA
         sta fr_reader
         lda zpA+1
         sta fr_readerh
         ldy #2
-        lda (zpA),y
+        lda (fr_reader),y
         sta fr_pos
         iny
-        lda (zpA),y
+        lda (fr_reader),y
         sta fr_posh
         ldy #4
-        lda (zpA),y
+        lda (fr_reader),y
+        sta fr_obj
+        iny
+        lda (fr_reader),y
+        sta fr_objh
+        ldy #OBJ_LEN
+        lda (fr_obj),y
         sta fr_len
         iny
-        lda (zpA),y
+        lda (fr_obj),y
         sta fr_lenh
         clc
         lda fr_pos
@@ -1101,12 +1121,6 @@ handler_cbmfilereader_read_array:
         bcs :+
         jmp cbmfilereader_read_array_range
 :
-        ldy #0
-        lda (fr_reader),y
-        sta fr_obj
-        iny
-        lda (fr_reader),y
-        sta fr_objh
         ldy #OBJ_START
         lda (fr_obj),y
         sta fr_src
