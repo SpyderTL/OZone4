@@ -904,51 +904,7 @@ handler_device_get_kind:
         jmp make_string
 
 handler_device_to_string:
-        jsr message_clear
-        ldy #OBJ_CLASS
-        lda (zpThis),y
-        sta zpB
-        iny
-        lda (zpThis),y
-        sta zpB+1
-        ldy #CLS_NAME
-        lda (zpB),y
-        sta zpA
-        iny
-        lda (zpB),y
-        sta zpA+1
-        ldy #CLS_NAMELEN
-        lda (zpB),y
-        sta zpD
-        jsr message_add_memory
-        lda #<string_colon
-        ldx #>string_colon
-        jsr message_add_zero_terminated
-        jsr span_get_this
-        ldy #0
-        lda (zpA),y
-        sta zpC
-        iny
-        lda (zpA),y
-        sta zpC+1
-        ldy #2
-        lda (zpA),y
-        sta zpD
-        lda zpC
-        sta zpA
-        lda zpC+1
-        sta zpA+1
-        jsr message_add_memory
-        lda #<message_buffer
-        sta zpA
-        lda #>message_buffer
-        sta zpA+1
-        lda message_pointer
-        sta zpCount
-        lda #0
-        sta zpCount+1
-        jmp make_string
-string_colon: .byte ": ", 0
+        jmp handler_device_get_name
 
 ; ---------------------------------------------------------------
 ; storage classes
@@ -1091,7 +1047,7 @@ folder_instance_methods:
         .word handler_empty_list
         .word text_to_string
         .byte 8
-        .word handler_object_class_to_string
+        .word handler_device_get_name
         .word text_get_class
         .byte 8
         .word handler_get_class
@@ -2393,24 +2349,6 @@ handler_packet_get_destination_port:
 
 handler_internet_packet_to_string:
         jsr message_clear
-        ldy #OBJ_CLASS
-        lda (zpThis),y
-        sta D8
-        iny
-        lda (zpThis),y
-        sta D8H
-        ldy #CLS_NAME
-        lda (D8),y
-        sta zpA
-        iny
-        lda (D8),y
-        sta zpA+1
-        ldy #CLS_NAMELEN
-        lda (D8),y
-        sta zpD
-        jsr message_add_memory
-        lda #' '
-        jsr message_add_character
         ldy #OBJ_START
         lda (zpThis),y
         sta D9

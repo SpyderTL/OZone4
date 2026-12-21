@@ -61,9 +61,6 @@ string_file_open_failed: .byte "Open failed", 0
 string_file_read_failed: .byte "File read failed", 0
 block_command: .byte "U1 2 0 00 00"
 
-.segment "EXTRA2"
-string_file_prefix:      .byte "file ", 0
-
 .segment "LOW"
 
 ; ---------------------------------------------------------------
@@ -645,24 +642,9 @@ handler_file_close:
 file_close_done:
         jmp return_this
 
-; File.ToString(): "file " and the path.
+; File.ToString(): the path.
 handler_file_to_string:
-        jsr message_clear
-        lda #<string_file_prefix
-        ldx #>string_file_prefix
-        jsr message_add_zero_terminated
         jsr span_get_this
-        lda zpCount
-        sta zpD
-        jsr message_add_memory
-        lda #<message_buffer
-        sta zpA
-        lda #>message_buffer
-        sta zpA+1
-        lda message_pointer
-        sta zpCount
-        lda #0
-        sta zpCount+1
         jmp make_string
 
 ; ---------------------------------------------------------------
