@@ -312,6 +312,9 @@ array_instance_methods:
         .word text_get_size
         .byte 7
         .word handler_list_get_size
+        .word text_get
+        .byte 3
+        .word handler_list_get
         .word 0
 instance_methods_empty:
         .word 0
