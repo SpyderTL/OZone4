@@ -61,3 +61,19 @@ done
     build/rpi4/classes.o build/rpi4/handlers.o build/rpi4/pi4_classes.o build/rpi4/net.o build/rpi4/genet.o
 "$AARCH64_BIN/aarch64-none-elf-objcopy" -O binary build/kernel8.elf build/kernel8.img
 echo "built build/kernel8.img ($(stat -c %s build/kernel8.img) bytes)"
+
+# x86-64 bare-metal PC image: 512-byte boot sector plus flat kernel at 0x10000.
+NASM="${NASM:-$HOME/AppData/Local/ozone4-tools/nasm/nasm-2.16.03/nasm.exe}"
+mkdir -p build/x86
+rm -f build/x86/*.bin build/x86.img build/x86/kernel.bin
+"$NASM" -w-zeroing -f bin -I src/x86 -o build/x86/boot.bin src/x86/boot.asm
+"$NASM" -w-zeroing -f bin -I src/x86 -o build/x86/kernel.bin src/x86/kernel.asm
+kernel_size=$(stat -c %s build/x86/kernel.bin)
+kernel_sectors=$(( (kernel_size + 511) / 512 ))
+truncate -s $((kernel_sectors * 512)) build/x86/kernel.bin
+# Patch the kernel sector count into the boot sector at offset 500.
+b1=$(printf '%02x' $((kernel_sectors & 255)))
+b2=$(printf '%02x' $(((kernel_sectors >> 8) & 255)))
+printf "\\x${b1}\\x${b2}" | dd of=build/x86/boot.bin bs=1 seek=500 conv=notrunc status=none
+cat build/x86/boot.bin build/x86/kernel.bin > build/x86.img
+echo "built build/x86.img ($(stat -c %s build/x86.img) bytes, kernel $kernel_size bytes)"
