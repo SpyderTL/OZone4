@@ -5,10 +5,18 @@ set -e
 cd "$(dirname "$0")"
 
 IMAGE=build/rpi4-xr18.img
-if [ ! -f "$IMAGE" ]; then
-    echo "missing $IMAGE; run ./build.sh first"
-    exit 1
-fi
+
+# Build the standalone kernel image.
+AARCH64_BIN="${AARCH64_BIN:-$HOME/AppData/Local/ozone4-tools/aarch64/xpack-aarch64-none-elf-gcc-13.2.1-1.1/bin}"
+mkdir -p build/rpi4-xr18
+rm -f build/rpi4-xr18/*.o build/rpi4-xr18.elf build/rpi4-xr18.img
+for f in kernel genet; do
+    "$AARCH64_BIN/aarch64-none-elf-as" -I src/rpi4-xr18 -o "build/rpi4-xr18/$f.o" "src/rpi4-xr18/$f.s"
+done
+"$AARCH64_BIN/aarch64-none-elf-ld" -T src/rpi4/kernel8.ld -o build/rpi4-xr18.elf \
+    build/rpi4-xr18/kernel.o build/rpi4-xr18/genet.o
+"$AARCH64_BIN/aarch64-none-elf-objcopy" -O binary build/rpi4-xr18.elf "$IMAGE"
+echo "built $IMAGE ($(stat -c %s "$IMAGE") bytes)"
 
 if [ -z "$QEMU" ]; then
     QEMU="$(command -v qemu-system-aarch64 || true)"

@@ -6,8 +6,6 @@
 .arch armv8-a
 .include "defs.inc"
 
-.equ UART0_BASE,        0xFE201000
-.equ GPIO_BASE,         0xFE200000
 .equ MBOX_BASE,         0xFE00B880
 .equ SYS_TIMER_BASE,    0xFE003000
 
@@ -55,21 +53,19 @@ start:
         str     x2, [x0], #8
         b       1b
 2:
-        bl      uart_init
+        // Give the QEMU display time to start before the first mailbox call.
+        mov     x0, #100
+        bl      delay_ms
         bl      fb_init
         bl      screen_init
-        bl      log_boot
         bl      genet_init
-        bl      log_genet
 
         // DHCP: retry until an address is obtained.
 dhcp_retry:
         bl      dhcp_acquire
         cbnz    x0, dhcp_failed
-        bl      log_dhcp_ok
         b       boot_ready
 dhcp_failed:
-        bl      log_dhcp_fail
         mov     x0, #500
         bl      delay_ms
         b       dhcp_retry
@@ -90,107 +86,6 @@ vectors:
         b       hang_handler
         .balign 128
         .endr
-
-// ---------------------------------------------------------------
-// UART0 (PL011) at 115200 8N1.
-uart_init:
-        ldr     x0, =GPIO_BASE
-        ldr     w1, [x0, #4]
-        ldr     w2, =0x3F000
-        bic     w1, w1, w2
-        ldr     w2, =0x24000
-        orr     w1, w1, w2
-        str     w1, [x0, #4]
-
-        ldr     x0, =UART0_BASE
-        mov     w1, #0
-        str     w1, [x0, #0x30]
-        mov     w1, #0x7FF
-        str     w1, [x0, #0x44]
-        mov     w1, #26
-        str     w1, [x0, #0x24]
-        mov     w1, #3
-        str     w1, [x0, #0x28]
-        mov     w1, #0x70
-        str     w1, [x0, #0x2C]
-        ldr     w1, =0x301
-        str     w1, [x0, #0x30]
-        ret
-
-uart_putc:
-        ldr     x1, =UART0_BASE
-1:      ldr     w2, [x1, #0x18]
-        tst     w2, #0x20
-        b.ne    1b
-        str     w0, [x1, #0x00]
-        ret
-
-// x0 = zero-terminated ASCII string.
-log_str:
-        SAVE_ALL
-        mov     x19, x0
-1:      ldrb    w0, [x19], #1
-        cbz     w0, 2f
-        bl      uart_putc
-        b       1b
-2:      RESTORE_ALL
-
-// x0 = 32-bit value, prints 8 hex digits.
-log_hex32:
-        SAVE_ALL
-        mov     w19, w0
-        mov     w20, #32
-1:      sub     w20, w20, #4
-        lsr     w0, w19, w20
-        and     w0, w0, #0xF
-        ldr     x1, =hex_digits
-        ldrb    w0, [x1, x0]
-        bl      uart_putc
-        cbnz    w20, 1b
-        RESTORE_ALL
-
-log_boot:
-        PROLOG
-        ldr     x0, =str_boot
-        bl      log_str
-        EPILOG
-
-log_genet:
-        PROLOG
-        ldr     x0, =str_genet
-        bl      log_str
-        ldr     x0, =genet_present
-        ldr     w0, [x0]
-        bl      log_hex32
-        ldr     x0, =str_crlf
-        bl      log_str
-        EPILOG
-
-log_dhcp_ok:
-        PROLOG
-        ldr     x0, =str_dhcp_ok
-        bl      log_str
-        ldr     x2, =net_ip
-        ldrb    w0, [x2, #0]
-        lsl     w0, w0, #24
-        ldrb    w3, [x2, #1]
-        lsl     w3, w3, #16
-        orr     w0, w0, w3
-        ldrb    w3, [x2, #2]
-        lsl     w3, w3, #8
-        orr     w0, w0, w3
-        ldrb    w3, [x2, #3]
-        orr     w0, w0, w3
-        bl      log_hex32
-        ldr     x0, =str_crlf
-        bl      log_str
-        EPILOG
-
-log_dhcp_fail:
-        PROLOG
-        ldr     x0, =str_dhcp_fail
-        bl      log_str
-        EPILOG
 
 // ---------------------------------------------------------------
 // Mailbox property call.  x0 = buffer, x1 = channel -> x0 = response.
@@ -855,7 +750,7 @@ dhcp_acquire:
         bl      dhcp_build
         mov     x1, x0
         ldr     x0, =net_frame_tx
-        bl      net_tx_logged
+        bl      genet_tx
         cbnz    x0, dha_fail
         bl      platform_ticks
         ldr     x1, =2000000
@@ -863,7 +758,7 @@ dhcp_acquire:
 dha_offer_poll:
         ldr     x0, =net_frame_rx
         mov     x1, #1600
-        bl      net_rx_logged
+        bl      genet_rx
         cmp     x0, #0
         b.le    dha_offer_tick
         mov     x1, x0
@@ -884,7 +779,7 @@ dha_got_offer:
         bl      dhcp_build
         mov     x1, x0
         ldr     x0, =net_frame_tx
-        bl      net_tx_logged
+        bl      genet_tx
         cbnz    x0, dha_fail
         bl      platform_ticks
         ldr     x1, =2000000
@@ -892,7 +787,7 @@ dha_got_offer:
 dha_ack_poll:
         ldr     x0, =net_frame_rx
         mov     x1, #1600
-        bl      net_rx_logged
+        bl      genet_rx
         cmp     x0, #0
         b.le    dha_ack_tick
         mov     x1, x0
@@ -924,139 +819,6 @@ dha_ack:
         RESTORE_ALL
 dha_fail:
         mov     x0, #-1
-        RESTORE_ALL
-
-// Log a packet summary on the serial port.  x0 = frame ptr, x1 = len,
-// w2 = 0 TX / 1 RX.
-packet_log:
-        SAVE_ALL
-        mov     x19, x0
-        mov     x20, x1
-        cbnz    w2, pl_rx
-        ldr     x0, =str_pkt_tx
-        b       pl_dir
-pl_rx:
-        ldr     x0, =str_pkt_rx
-pl_dir:
-        bl      log_str
-        cmp     x20, #42
-        b.lo    pl_generic
-        ldrb    w0, [x19, #12]
-        cmp     w0, #0x08
-        b.ne    pl_generic
-        ldrb    w0, [x19, #13]
-        cbnz    w0, pl_generic
-        ldrb    w0, [x19, #23]
-        cmp     w0, #17
-        b.ne    pl_generic
-        ldrb    w0, [x19, #14]
-        and     w0, w0, #0x0F
-        lsl     w0, w0, #2
-        add     x21, x19, #14
-        add     x21, x21, x0
-        sub     x1, x21, x19
-        add     x1, x1, #8
-        cmp     x1, x20
-        b.hi    pl_generic
-        ldrb    w0, [x21, #2]
-        cbnz    w0, pl_not_dhcp_dst
-        ldrb    w0, [x21, #3]
-        cmp     w0, #67
-        b.eq    pl_dhcp
-pl_not_dhcp_dst:
-        ldrb    w0, [x21, #0]
-        cbnz    w0, pl_check_osc
-        ldrb    w0, [x21, #1]
-        cmp     w0, #67
-        b.eq    pl_dhcp
-pl_check_osc:
-        add     x22, x21, #8
-        sub     x23, x20, x1
-        cmp     x23, #8
-        b.lo    pl_generic
-        ldrb    w0, [x22, #0]
-        cmp     w0, #'/'
-        b.ne    pl_generic
-        ldrb    w0, [x22, #1]
-        cmp     w0, #'x'
-        b.eq    pl_osc_xinfo
-        cmp     w0, #'m'
-        b.ne    pl_osc
-        ldrb    w0, [x22, #2]
-        cmp     w0, #'e'
-        b.ne    pl_osc
-        ldrb    w0, [x22, #3]
-        cmp     w0, #'t'
-        b.ne    pl_osc
-        ldrb    w0, [x22, #4]
-        cmp     w0, #'e'
-        b.ne    pl_osc
-        ldrb    w0, [x22, #5]
-        cmp     w0, #'r'
-        b.ne    pl_osc
-        ldrb    w0, [x22, #6]
-        cmp     w0, #'s'
-        b.ne    pl_osc
-        cmp     x23, #9
-        b.lo    pl_osc_meters
-        ldrb    w0, [x22, #7]
-        cmp     w0, #'/'
-        b.ne    pl_osc_meters
-        ldrb    w0, [x22, #8]
-        cmp     w0, #'4'
-        b.eq    pl_osc_meters4
-pl_osc_meters:
-        ldr     x0, =str_osc_meters
-        b       pl_print
-pl_osc_meters4:
-        ldr     x0, =str_osc_meters4
-        b       pl_print
-pl_osc_xinfo:
-        ldr     x0, =str_osc_xinfo
-        b       pl_print
-pl_osc:
-        ldr     x0, =str_osc
-        b       pl_print
-pl_dhcp:
-        ldr     x0, =str_dhcp
-        b       pl_print
-pl_generic:
-        ldr     x0, =str_pkt
-pl_print:
-        bl      log_str
-        ldr     x0, =str_crlf
-        bl      log_str
-        RESTORE_ALL
-
-// Send a frame and log it.  x0 = frame ptr, x1 = len -> x0 = status.
-net_tx_logged:
-        SAVE_ALL
-        mov     x19, x0
-        mov     x20, x1
-        bl      genet_tx
-        mov     x21, x0
-        mov     x0, x19
-        mov     x1, x20
-        mov     w2, #0
-        bl      packet_log
-        mov     x0, x21
-        RESTORE_ALL
-
-// Receive a frame and log it.  x0 = buffer ptr, x1 = max len -> x0 = length.
-net_rx_logged:
-        SAVE_ALL
-        mov     x19, x0
-        mov     x20, x1
-        bl      genet_rx
-        mov     x21, x0
-        cmp     x21, #0
-        b.le    nrl_done
-        mov     x0, x19
-        mov     x1, x21
-        mov     w2, #1
-        bl      packet_log
-nrl_done:
-        mov     x0, x21
         RESTORE_ALL
 
 // ---------------------------------------------------------------
@@ -1149,7 +911,7 @@ osc_send:
         mov     x20, #60
 7:      ldr     x0, =net_frame_tx
         mov     x1, x20
-        bl      net_tx_logged
+        bl      genet_tx
         RESTORE_ALL
 
 // Send /xinfo and /meters/4 requests to the fixed mixer address.
@@ -1259,10 +1021,6 @@ handle_packet:
         ldr     x0, =mixer_found
         mov     w1, #1
         str     w1, [x0]
-        ldr     x0, =str_xinfo
-        bl      log_str
-        ldr     x0, =str_crlf
-        bl      log_str
         b       hp_done
 
 hp_check_meters:
@@ -1338,17 +1096,7 @@ hp_check_meters:
         strh    wzr, [x26, x27, lsl #1]
         add     x27, x27, #1
         b       4b
-5:      ldr     x0, =meter_seen
-        ldr     w1, [x0]
-        cbnz    w1, hp_done
-        mov     w1, #1
-        str     w1, [x0]
-        ldr     x0, =str_meters
-        bl      log_str
-        mov     w0, w25
-        bl      log_hex32
-        ldr     x0, =str_crlf
-        bl      log_str
+5:      nop
 hp_done:
         RESTORE_ALL
 
@@ -1359,7 +1107,7 @@ poll_rx:
 pr_loop:
         ldr     x0, =net_frame_rx
         mov     x1, #1600
-        bl      net_rx_logged
+        bl      genet_rx
         cmp     x0, #0
         b.le    pr_done
         mov     x1, x0
@@ -1410,24 +1158,6 @@ ml_no_osc:
 // ---------------------------------------------------------------
 .section .rodata
 .balign 8
-hex_digits:     .ascii "0123456789ABCDEF"
-str_boot:       .asciz "rpi4-xr18 boot\n"
-str_genet:      .asciz "genet present: "
-str_dhcp_ok:    .asciz "dhcp ip: "
-str_dhcp_fail:  .asciz "dhcp failed, retry\n"
-str_crlf:       .asciz "\n"
-str_xinfo:      .asciz "xinfo reply"
-str_meters:     .asciz "meters values: "
-str_pkt_tx:     .asciz "tx "
-str_pkt_rx:     .asciz "rx "
-str_pkt:        .asciz "packet"
-str_dhcp:       .asciz "dhcp"
-str_osc:        .asciz "osc"
-str_osc_xinfo:  .asciz "osc /xinfo"
-str_osc_meters: .asciz "osc /meters"
-str_osc_meters4:.asciz "osc /meters/4"
-
-.balign 8
 msg_xinfo:
         .byte '/', 'x', 'i', 'n', 'f', 'o', 0, 0
 msg_meters:
@@ -1463,7 +1193,6 @@ net_dhcp_dns:   .skip 4
 mixer_ip:       .skip 4
 mixer_mac:      .skip 8
 mixer_found:    .skip 4
-meter_seen:     .skip 4
 .balign 8
 meter_values:   .skip 200
 .balign 64
