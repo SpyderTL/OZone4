@@ -100,3 +100,5 @@ pd:     resb 4096*4
 %include "classes.asm"
 %include "x86_classes.asm"
 %include "handlers.asm"
+%include "e1000.asm"
+%include "net.asm"

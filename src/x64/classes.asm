@@ -183,6 +183,8 @@ platform_devices_init:
     lea rdi, [consolerenderer_class]
     call obj_new
     mov [dev_console_renderer_obj], rax
+
+    call net_init
     EPILOG
 
 align 8
@@ -234,11 +236,16 @@ class_list:
     dq graphicsdevice_class, vga_graphicsdevice_class, bochs_graphicsdevice_class, displaymode_class
     dq renderer_class, vga_renderer_class, consolerenderer_class
     dq image_class, imagerenderer_class
+    dq networkdevice_class, e1000networkdevice_class, network_class
+    dq networkconnection_class, internetconnection_class
+    dq internetpacket_class, tcppacket_class, udppacket_class
+    dq ipaddress_class, macaddress_class
     dq x86_consoledevice_class, x86_clockdevice_class, x86_keyboarddevice_class
     dq 0
 
 static_devices:
-    dq dev_gfx_obj, dev_bochs_gfx_obj, dev_console_obj, dev_clock_obj, dev_kbd_obj, 0
+    dq dev_gfx_obj, dev_bochs_gfx_obj, dev_console_obj, dev_clock_obj, dev_kbd_obj
+    dq dev_net_obj, 0
 
 ; ---------------------------------------------------------------
 ; Method tables.
@@ -603,6 +610,7 @@ dev_console_obj:            resq 1
 dev_clock_obj:              resq 1
 dev_kbd_obj:                resq 1
 dev_gfx_obj:                resq 1
+dev_net_obj:                resq 1
 dev_bochs_gfx_obj:          resq 1
 dev_console_renderer_obj:   resq 1
 dev_gfx_renderer_obj:       resq 1

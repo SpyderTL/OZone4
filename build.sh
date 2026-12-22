@@ -66,8 +66,8 @@ echo "built build/kernel8.img ($(stat -c %s build/kernel8.img) bytes)"
 NASM="${NASM:-$HOME/AppData/Local/ozone4-tools/nasm/nasm-2.16.03/nasm.exe}"
 mkdir -p build/x86
 rm -f build/x86/*.bin build/x86.img build/x86/kernel.bin
-"$NASM" -w-zeroing -f bin -I src/x86 -o build/x86/boot.bin src/x86/boot.asm
-"$NASM" -w-zeroing -f bin -I src/x86 -o build/x86/kernel.bin src/x86/kernel.asm
+"$NASM" -w-zeroing -f bin -I src/x64 -o build/x86/boot.bin src/x64/boot.asm
+"$NASM" -w-zeroing -f bin -I src/x64 -o build/x86/kernel.bin src/x64/kernel.asm
 kernel_size=$(stat -c %s build/x86/kernel.bin)
 kernel_sectors=$(( (kernel_size + 511) / 512 ))
 truncate -s $((kernel_sectors * 512)) build/x86/kernel.bin

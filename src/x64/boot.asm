@@ -63,7 +63,7 @@ loaded:
     ; Enable A20 through the fast A20 gate.
     in al, 0x92
     or al, 2
-    and al, 0xFD
+    and al, 0xFE
     out 0x92, al
 
     cli
