@@ -62,6 +62,17 @@ done
 "$AARCH64_BIN/aarch64-none-elf-objcopy" -O binary build/kernel8.elf build/kernel8.img
 echo "built build/kernel8.img ($(stat -c %s build/kernel8.img) bytes)"
 
+# Raspberry Pi 4 standalone XR18 meter viewer image.
+mkdir -p build/rpi4-xr18
+rm -f build/rpi4-xr18/*.o build/rpi4-xr18.elf build/rpi4-xr18.img
+for f in kernel genet; do
+    "$AARCH64_BIN/aarch64-none-elf-as" -I src/rpi4-xr18 -o "build/rpi4-xr18/$f.o" "src/rpi4-xr18/$f.s"
+done
+"$AARCH64_BIN/aarch64-none-elf-ld" -T src/rpi4/kernel8.ld -o build/rpi4-xr18.elf \
+    build/rpi4-xr18/kernel.o build/rpi4-xr18/genet.o
+"$AARCH64_BIN/aarch64-none-elf-objcopy" -O binary build/rpi4-xr18.elf build/rpi4-xr18.img
+echo "built build/rpi4-xr18.img ($(stat -c %s build/rpi4-xr18.img) bytes)"
+
 # x86-64 bare-metal PC image: 512-byte boot sector plus flat kernel at 0x10000.
 NASM="${NASM:-$HOME/AppData/Local/ozone4-tools/nasm/nasm-2.16.03/nasm.exe}"
 mkdir -p build/x64
@@ -77,3 +88,33 @@ b2=$(printf '%02x' $(((kernel_sectors >> 8) & 255)))
 printf "\\x${b1}\\x${b2}" | dd of=build/x64/boot.bin bs=1 seek=500 conv=notrunc status=none
 cat build/x64/boot.bin build/x64/kernel.bin > build/x64.img
 echo "built build/x64.img ($(stat -c %s build/x64.img) bytes, kernel $kernel_size bytes)"
+
+# x86 (32-bit 386 protected mode) bare-metal PC image.
+mkdir -p build/x86
+rm -f build/x86/*.bin build/x86.img
+"$NASM" -w-zeroing -f bin -I src/x86 -o build/x86/boot.bin src/x86/boot.asm
+"$NASM" -w-zeroing -f bin -I src/x86 -o build/x86/kernel.bin src/x86/kernel.asm
+x86_kernel_size=$(stat -c %s build/x86/kernel.bin)
+x86_kernel_sectors=$(( (x86_kernel_size + 511) / 512 ))
+truncate -s $((x86_kernel_sectors * 512)) build/x86/kernel.bin
+b1=$(printf '%02x' $((x86_kernel_sectors & 255)))
+b2=$(printf '%02x' $(((x86_kernel_sectors >> 8) & 255)))
+cp build/x86/boot.bin build/x86/boot_patched.bin
+printf "\\x${b1}\\x${b2}" | dd of=build/x86/boot_patched.bin bs=1 seek=500 conv=notrunc status=none
+cat build/x86/boot_patched.bin build/x86/kernel.bin > build/x86.img
+echo "built build/x86.img ($(stat -c %s build/x86.img) bytes, kernel $x86_kernel_size bytes)"
+
+# 8086 (16-bit real mode) bare-metal IBM PC AT image.
+mkdir -p build/8086
+rm -f build/8086/*.bin build/8086.img
+"$NASM" -w-zeroing -f bin -I src/8086 -o build/8086/boot.bin src/8086/boot.asm
+"$NASM" -w-zeroing -f bin -I src/8086 -o build/8086/kernel.bin src/8086/kernel.asm
+pc8086_kernel_size=$(stat -c %s build/8086/kernel.bin)
+pc8086_kernel_sectors=$(( (pc8086_kernel_size + 511) / 512 ))
+truncate -s $((pc8086_kernel_sectors * 512)) build/8086/kernel.bin
+b1=$(printf '%02x' $((pc8086_kernel_sectors & 255)))
+b2=$(printf '%02x' $(((pc8086_kernel_sectors >> 8) & 255)))
+cp build/8086/boot.bin build/8086/boot_patched.bin
+printf "\\x${b1}\\x${b2}" | dd of=build/8086/boot_patched.bin bs=1 seek=500 conv=notrunc status=none
+cat build/8086/boot_patched.bin build/8086/kernel.bin > build/8086.img
+echo "built build/8086.img ($(stat -c %s build/8086.img) bytes, kernel $pc8086_kernel_size bytes)"
