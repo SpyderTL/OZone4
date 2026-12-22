@@ -53,7 +53,7 @@ network_class:
 networkconnection_class:
         .quad   cn_NetworkConnection, 17, 0, netconn_imeth, 0, 0, 0
 internetconnection_class:
-        .quad   cn_InternetConnection, 18, networkconnection_class, inetconn_imeth, 0, 0, 0
+        .quad   cn_InternetConnection, 18, 0, inetconn_imeth, 0, 0, 0
 internetpacket_class:
         .quad   cn_InternetPacket, 14, 0, inetpkt_imeth, inetpkt_smeth, 0, 0
 tcppacket_class:
@@ -93,6 +93,7 @@ nm_Send:       .ascii "Send"
 nm_Receive:    .ascii "Receive"
 nm_Close:      .ascii "Close"
 nm_GetInternet: .ascii "GetInternetConnection"
+nm_GetNetworkConnection: .ascii "GetNetworkConnection"
 nm_GetIP4:     .ascii "GetIPAddress4"
 nm_GetIP6:     .ascii "GetIPAddress6"
 nm_GetGW4:     .ascii "GetGatewayAddress4"
@@ -131,6 +132,7 @@ net_hex_digits:   .ascii "0123456789ABCDEF"
 .global h_network_getname, h_network_getsignal, h_network_getvirtual, h_network_tostring
 .global h_netconn_send, h_netconn_receive, h_netconn_close, h_netconn_getinternet
 .global h_netconn_tostring, h_inetconn_tostring
+.global h_inetconn_getnetworkconn
 .global h_inetconn_getip4, h_inetconn_getgw4, h_inetconn_getdns, h_inetconn_getaddress
 .global h_ipaddr_create, h_ipaddr_tostring, h_ipaddr_getbytes
 .global h_macaddr_create, h_macaddr_tostring, h_macaddr_getbytes
@@ -163,6 +165,7 @@ netconn_imeth:
         MENT nm_GetClass, 8, h_get_class
         .quad 0, 0, 0
 inetconn_imeth:
+        MENT nm_GetNetworkConnection, 20, h_inetconn_getnetworkconn
         MENT nm_GetIP4, 13, h_inetconn_getip4
         MENT nm_GetIP6, 13, h_not_supported
         MENT nm_GetGW4, 18, h_inetconn_getgw4
@@ -367,12 +370,13 @@ net_make_connection:
         SAVE_ALL
         mov     x19, x0
         mov     x20, x1
-        mov     x0, #8
+        mov     x0, #16
         bl      data_alloc
         str     x20, [x0]
+        str     xzr, [x0, #8]
         mov     x1, x0
         mov     x0, x19
-        mov     x2, #8
+        mov     x2, #16
         bl      make_object_span
         RESTORE_ALL
 
@@ -596,6 +600,8 @@ h_netconn_getinternet:
         ldr     x0, =internetconnection_class
         mov     x1, #1
         bl      net_make_connection
+        ldr     x1, [x0, #OBJ_DATA]
+        str     x19, [x1, #8]
 hni_ret:
         HR
 hni_fail:
@@ -618,6 +624,11 @@ h_inetconn_tostring:
 
 // ---------------------------------------------------------------
 // InternetConnection.
+h_inetconn_getnetworkconn:
+        HP
+        ldr     x0, [x19, #OBJ_DATA]
+        ldr     x0, [x0, #8]
+        HR
 h_inetconn_getip4:
         HP
         ldr     x0, =net_ip

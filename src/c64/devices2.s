@@ -1517,7 +1517,7 @@ networkconnection_class:
 internetconnection_class:
         .word text_internet_connection
         .byte 18, 0
-        .word networkconnection_class
+        .word 0
         .word internet_connection_instance_methods
         .word 0
         .word 0, 0, 0
@@ -1615,6 +1615,9 @@ network_connection_instance_methods:
         .word handler_get_class
         .word 0
 internet_connection_instance_methods:
+        .word text_get_network_connection
+        .byte 20
+        .word handler_internetconnection_get_network_connection
         .word text_get_ip4
         .byte 13
         .word handler_internetconnection_get_ip4
@@ -1735,6 +1738,7 @@ text_internet_packet: .byte "InternetPacket"
 text_tcp_packet: .byte "TcpPacket"
 text_udp_packet: .byte "UdpPacket"
 text_get_internet_connection: .byte "GetInternetConnection"
+text_get_network_connection: .byte "GetNetworkConnection"
 text_internet_connection = text_get_internet_connection + 3
 text_get_ip4: .byte "GetIPAddress4"
 text_get_hardware_address: .byte "GetHardwareAddress"
@@ -2867,16 +2871,57 @@ handler_network_connection_close:
 handler_network_connection_get_internet:
         jsr network_connection_check_open
         bcs network_connection_internet_ret
+        lda zpThis
+        pha
+        lda zpThis+1
+        pha
         jsr dhcp_acquire
-        bcs network_connection_internet_fail
+        bcs network_connection_internet_fail_pop
+        lda #2
+        sta zpCount
+        lda #0
+        sta zpCount+1
+        jsr allocate_bytes
+        bcs network_connection_internet_oom
+        ldy #1
+        pla
+        sta (zpC),y
+        ldy #0
+        pla
+        sta (zpC),y
+        lda zpC
+        sta zpPtr
+        lda zpC+1
+        sta zpPtr+1
+        lda #2
+        sta zpE
+        lda #0
+        sta zpE+1
         lda #<internetconnection_class
         ldx #>internetconnection_class
-        jmp object_new
+        jmp new_object_span
+network_connection_internet_fail_pop:
+        pla
+        pla
 network_connection_internet_fail:
         lda #<string_no_internet
         ldx #>string_no_internet
         jmp error_message
+network_connection_internet_oom:
+        pla
+        pla
+        jmp error_out_of_memory
 network_connection_internet_ret:
+        rts
+
+handler_internetconnection_get_network_connection:
+        jsr span_get_this
+        ldy #0
+        lda (zpA),y
+        sta zpResult
+        iny
+        lda (zpA),y
+        sta zpResult+1
         rts
 
 handler_internetconnection_get_ip4:

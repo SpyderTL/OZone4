@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 
-IMAGE=build/x86.img
+IMAGE=build/x64.img
 if [ ! -f "$IMAGE" ]; then
     echo "missing $IMAGE; run ./build.sh first"
     exit 1

@@ -361,7 +361,7 @@ Static methods are marked with `*`.
 | NetworkDevice (child of Device) | (none) | `GetHardwareAddress()`, `GetNetworks()`, `Connect(network, password)`, `EnablePromiscuousMode()`, `DisablePromiscuousMode()` |
 | Network | (none) | `GetName()`, `GetSignalStrength()`, `GetVirtualNetworkId()` |
 | NetworkConnection | (none) | `Send(packet)`, `Receive()`, `Close()`, `GetInternetConnection()` |
-| InternetConnection | (none) | `GetIPAddress4()`, `GetIPAddress6()`, `GetGatewayAddress4()`, `GetGatewayAddress6()`, `GetDnsAddress()`, `Send(packet)`, `Receive()`, `GetAddress(name)` |
+| InternetConnection | (none) | `GetNetworkConnection()`, `GetIPAddress4()`, `GetIPAddress6()`, `GetGatewayAddress4()`, `GetGatewayAddress6()`, `GetDnsAddress()`, `Send(packet)`, `Receive()`, `GetAddress(name)` |
 | InternetPacket | `Create(sourceAddress, destinationAddress, data)` | `GetSourceAddress()`, `GetDestinationAddress()`, `GetData()` |
 | TcpPacket (child of InternetPacket) | `Create(sourceAddress, sourcePort, destinationAddress, destinationPort, data)` | `GetSourcePort()`, `GetDestinationPort()` |
 | UdpPacket (child of InternetPacket) | `Create(sourceAddress, sourcePort, destinationAddress, destinationPort, data)` | `GetSourcePort()`, `GetDestinationPort()` |
@@ -773,7 +773,9 @@ connection. A `Send` or `Receive` on a closed connection returns an Error object
 connection: a path to the Internet through the network. The network gives the
 addresses by DHCP when the connection is made. If the network has no Internet
 connection, or gives no address, `GetInternetConnection()` returns an Error
-object. An InternetConnection has four address methods: `GetIPAddress4()` (the
+object. An `InternetConnection` is not a `NetworkConnection`. Its
+`GetNetworkConnection()` method returns the `NetworkConnection` that it is
+attached to. An InternetConnection has four address methods: `GetIPAddress4()` (the
 address of this system, as an IPAddress object of 4 bytes), `GetIPAddress6()`
 (the address of this system, an IPAddress object of 6 bytes),
 `GetGatewayAddress4()` (the gateway address, an IPAddress object of 4 bytes),

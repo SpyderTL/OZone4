@@ -18,6 +18,7 @@ platform_init:
     call vga_save_palette
     call vga_save_font
     call console_clear
+    call usb_init
     EPILOG
 
 serial_init:
@@ -379,7 +380,20 @@ ps2_poll:
 
 ; Returns rax = input key code, or KEY_NONE.
 platform_keyboard_poll:
-    push rbx
+    PROLOG
+    call usb_poll
+    mov rax, [in_count]
+    test rax, rax
+    jz .try_ps2
+    mov rcx, [in_head]
+    lea rax, [rel in_buf]
+    movzx eax, byte [rax + rcx]
+    inc rcx
+    and rcx, 63
+    mov [in_head], rcx
+    dec qword [in_count]
+    EPILOG
+.try_ps2:
     call ps2_poll
     cmp eax, -1
     jne .ret
@@ -415,8 +429,7 @@ platform_keyboard_poll:
 .none:
     mov eax, KEY_NONE
 .ret:
-    pop rbx
-    ret
+    EPILOG
 
 ; Push one input code into the queue (not used by PS/2 direct path, kept
 ; for compatibility with platform code that calls input_push).

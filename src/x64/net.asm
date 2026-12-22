@@ -19,9 +19,10 @@
 align 8
 networkdevice_class:        dq cn_NetworkDevice, 13, device_class, netdev_imeth, 0, 0, 0
 e1000networkdevice_class:   dq cn_E1000NetworkDevice, 18, networkdevice_class, 0, 0, 0, 0
+usbnetworkdevice_class:     dq cn_UsbNetworkDevice, 16, networkdevice_class, 0, 0, 0, 0
 network_class:              dq cn_Network, 7, 0, network_imeth, 0, 0, 0
 networkconnection_class:    dq cn_NetworkConnection, 17, 0, netconn_imeth, 0, 0, 0
-internetconnection_class:   dq cn_InternetConnection, 18, networkconnection_class, inetconn_imeth, 0, 0, 0
+internetconnection_class:   dq cn_InternetConnection, 18, 0, inetconn_imeth, 0, 0, 0
 internetpacket_class:       dq cn_InternetPacket, 14, 0, inetpkt_imeth, inetpkt_smeth, 0, 0
 tcppacket_class:            dq cn_TcpPacket, 9, internetpacket_class, tcppkt_imeth, tcppkt_smeth, 0, 0
 udppacket_class:            dq cn_UdpPacket, 9, internetpacket_class, udppkt_imeth, udppkt_smeth, 0, 0
@@ -54,6 +55,7 @@ netconn_imeth:
     MENT nm_GetClass, 8, h_get_class
     dq 0, 0, 0
 inetconn_imeth:
+    MENT nm_GetNetworkConnection, 20, h_inetconn_getnetworkconn
     MENT nm_GetIPAddress4, 13, h_inetconn_getip4
     MENT nm_GetIPAddress6, 13, h_not_supported
     MENT nm_GetGatewayAddress4, 18, h_inetconn_getgw4
@@ -62,6 +64,7 @@ inetconn_imeth:
     MENT nm_Send, 4, h_not_supported
     MENT nm_Receive, 7, h_not_supported
     MENT nm_GetAddress, 10, h_inetconn_getaddress
+    MENT nm_GetTime, 7, h_inetconn_gettime
     MENT nm_ToString, 8, h_inetconn_tostring
     MENT nm_GetClass, 8, h_get_class
     dq 0, 0, 0
@@ -115,6 +118,7 @@ macaddr_smeth:
 align 8
 cn_NetworkDevice:      db "NetworkDevice"
 cn_E1000NetworkDevice: db "E1000NetworkDevice"
+cn_UsbNetworkDevice:   db "UsbNetworkDevice"
 cn_Network:            db "Network"
 cn_NetworkConnection:  db "NetworkConnection"
 cn_InternetConnection: db "InternetConnection"
@@ -139,12 +143,14 @@ nm_Send:                   db "Send"
 nm_Receive:                db "Receive"
 nm_Close:                  db "Close"
 nm_GetInternetConnection:  db "GetInternetConnection"
+nm_GetNetworkConnection:   db "GetNetworkConnection"
 nm_GetIPAddress4:          db "GetIPAddress4"
 nm_GetIPAddress6:          db "GetIPAddress6"
 nm_GetGatewayAddress4:     db "GetGatewayAddress4"
 nm_GetGatewayAddress6:     db "GetGatewayAddress6"
 nm_GetDnsAddress:          db "GetDnsAddress"
 nm_GetAddress:             db "GetAddress"
+nm_GetTime:                db "GetTime"
 nm_Create:                 db "Create"
 nm_GetSourceAddress:       db "GetSourceAddress"
 nm_GetDestinationAddress:  db "GetDestinationAddress"
@@ -154,6 +160,7 @@ nm_GetDestinationPort:     db "GetDestinationPort"
 nm_GetBytes:               db "GetBytes"
 
 txt_net_dev_name:    db "Intel e1000 Ethernet"
+txt_usb_net_dev_name: db "USB Ethernet"
 txt_net_kind:        db "network"
 txt_eth_name:        db "Ethernet"
 txt_no_internet:     db "No internet connection", 0
@@ -165,6 +172,7 @@ txt_unknown_network: db "Network is not available", 0
 txt_ip_len:          db "IP address must be 4 or 6 bytes", 0
 txt_mac_len:         db "MAC address must be 6 bytes", 0
 txt_data_big:        db "Packet data is too large", 0
+txt_ntp_failed:      db "NTP time request failed", 0
 txt_net_conn_str:    db "network connection"
 txt_inet_conn_str:   db "internet connection "
 txt_arrow:           db " -> "
@@ -305,13 +313,14 @@ net_make_connection:
     PROLOG
     mov r12, rdi
     mov r13, rsi
-    mov rdi, 8
+    mov rdi, 16
     call data_alloc
     mov [rax], r13
+    mov qword [rax + 8], 0
     mov r14, rax
     mov rdi, r12
     mov rsi, r14
-    mov rdx, 8
+    mov rdx, 16
     call make_object_span
     EPILOG
 
@@ -505,7 +514,7 @@ h_netdev_enable:
 
 h_netdev_gethwaddr:
     HP
-    lea rdi, [e1000_mac]
+    lea rdi, [net_mac]
     call net_make_macaddress
     HR
 
@@ -582,7 +591,7 @@ h_netdev_enable_promisc:
     jne .done
     mov qword [net_promisc], 1
     mov rdi, 1
-    call e1000_set_promisc
+    call net_set_promisc
 .done:
     mov rax, r12
     HR
@@ -593,7 +602,7 @@ h_netdev_disable_promisc:
     je .done
     mov qword [net_promisc], 0
     xor edi, edi
-    call e1000_set_promisc
+    call net_set_promisc
 .done:
     mov rax, r12
     HR
@@ -652,7 +661,7 @@ h_netconn_send:
     ja .fail
     mov rdi, [rbx + OBJ_DATA]
     mov rsi, r15
-    call e1000_tx
+    call net_tx
     test rax, rax
     jnz .fail
     mov rax, r12
@@ -677,7 +686,7 @@ h_netconn_receive:
     jnz .ret
     lea rdi, [net_frame_rx]
     mov rsi, 1600
-    call e1000_rx
+    call net_rx
     test rax, rax
     jle .none
     mov rbx, rax
@@ -712,6 +721,8 @@ h_netconn_getinternet:
     lea rdi, [internetconnection_class]
     mov rsi, 1
     call net_make_connection
+    mov rcx, [rax + OBJ_DATA]
+    mov [rcx + 8], r12
     HR
 .fail:
     lea rdi, [txt_no_internet]
@@ -742,6 +753,12 @@ h_inetconn_tostring:
 
 ; ---------------------------------------------------------------
 ; InternetConnection.
+h_inetconn_getnetworkconn:
+    HP
+    mov rax, [r12 + OBJ_DATA]
+    mov rax, [rax + 8]
+    HR
+
 h_inetconn_getip4:
     HP
     lea rdi, [net_ip]
@@ -832,7 +849,7 @@ h_inetconn_getaddress:
     mov rbx, rax
     lea rdi, [net_frame_tx]
     mov rsi, rbx
-    call e1000_tx
+    call net_tx
     test rax, rax
     jnz .notfound
     call net_now
@@ -842,7 +859,7 @@ h_inetconn_getaddress:
 .poll:
     lea rdi, [net_frame_rx]
     mov rsi, 1600
-    call e1000_rx
+    call net_rx
     test rax, rax
     jle .tick
     mov rsi, rax
@@ -860,6 +877,443 @@ h_inetconn_getaddress:
 .found:
     lea rdi, [net_dns_answer]
     call net_make_ipaddress
+    HR
+.missing:
+    call error_arg_missing
+    HR
+.type:
+    call error_arg_type
+    HR
+.no_dns:
+    lea rdi, [txt_no_dns]
+    call make_error_z
+    HR
+.notfound:
+    lea rdi, [txt_host_not_found]
+    call make_error_z
+    HR
+
+; rdi = server name ptr, rsi = len.  Returns eax = status: 0 ok, 1 no DNS,
+; 2 not found.  On success net_dns_answer holds the address.
+net_dns_lookup:
+    PROLOG
+    mov r12, rdi
+    mov r13, rsi
+    test r13, r13
+    jz .notfound
+    cmp r13, 253
+    ja .notfound
+    mov eax, [net_dns]
+    test eax, eax
+    jz .no_dns
+    xor ebx, ebx
+.nh_cmp:
+    movzx eax, byte [net_dns + rbx]
+    movzx ecx, byte [net_ip + rbx]
+    xor eax, ecx
+    movzx ecx, byte [net_mask + rbx]
+    and eax, ecx
+    jnz .nh_gw
+    inc rbx
+    cmp rbx, 4
+    jb .nh_cmp
+    lea rdi, [net_dns_next_hop]
+    lea rsi, [net_dns]
+    call net_copy4
+    jmp .nh_done
+.nh_gw:
+    mov eax, [net_gateway]
+    test eax, eax
+    jz .nh_dns_fallback
+    lea rdi, [net_dns_next_hop]
+    lea rsi, [net_gateway]
+    call net_copy4
+    jmp .nh_done
+.nh_dns_fallback:
+    lea rdi, [net_dns_next_hop]
+    lea rsi, [net_dns]
+    call net_copy4
+.nh_done:
+    lea rdi, [net_dns_next_hop]
+    call net_arp_resolve
+    test rax, rax
+    jnz .notfound
+    mov rdi, r12
+    mov rsi, r13
+    call net_dns_build_query
+    test rax, rax
+    jle .notfound
+    mov rbx, rax
+    lea rdi, [net_frame_tx]
+    mov rsi, rbx
+    call net_tx
+    test rax, rax
+    jnz .notfound
+    call net_now
+    mov rcx, 5000000000
+    add rax, rcx
+    mov rbx, rax
+.poll:
+    lea rdi, [net_frame_rx]
+    mov rsi, 1600
+    call net_rx
+    test rax, rax
+    jle .tick
+    mov rsi, rax
+    lea rdi, [net_frame_rx]
+    call net_dns_parse_reply
+    test eax, eax
+    jz .found
+    cmp eax, 1
+    je .notfound
+.tick:
+    call net_now
+    cmp rax, rbx
+    jb .poll
+    jmp .notfound
+.found:
+    xor eax, eax
+    EPILOG
+.no_dns:
+    mov eax, 1
+    EPILOG
+.notfound:
+    mov eax, 2
+    EPILOG
+
+; eax = value 0..99, rdi = destination.  Writes two decimal digits.
+net_time_put2:
+    xor edx, edx
+    mov ecx, 10
+    div ecx
+    add al, '0'
+    mov [rdi], al
+    mov eax, edx
+    add al, '0'
+    mov [rdi + 1], al
+    ret
+
+; rdi = NTP seconds (32-bit, since 1900).  Formats UTC time as yyyymmddhhmmss
+; into net_time_result.
+net_format_ntp_time:
+    PROLOG
+    sub rsp, 64
+    mov eax, edi
+    sub eax, 2208988800
+    xor edx, edx
+    mov ecx, 86400
+    div ecx
+    mov [rsp + 0], edx
+    add eax, 719468
+    xor edx, edx
+    mov ecx, 146097
+    div ecx
+    mov [rsp + 4], eax
+    mov [rsp + 8], edx
+    mov r8d, [rsp + 8]
+    mov eax, [rsp + 8]
+    xor edx, edx
+    mov ecx, 1460
+    div ecx
+    sub r8d, eax
+    mov eax, [rsp + 8]
+    xor edx, edx
+    mov ecx, 36524
+    div ecx
+    add r8d, eax
+    mov eax, [rsp + 8]
+    xor edx, edx
+    mov ecx, 146096
+    div ecx
+    sub r8d, eax
+    mov eax, r8d
+    xor edx, edx
+    mov ecx, 365
+    div ecx
+    mov r10d, eax
+    mov eax, [rsp + 4]
+    imul eax, eax, 400
+    add eax, r10d
+    mov [rsp + 12], eax
+    mov r8d, r10d
+    imul r8d, r8d, 365
+    mov eax, r10d
+    shr eax, 2
+    add r8d, eax
+    mov eax, r10d
+    xor edx, edx
+    mov ecx, 100
+    div ecx
+    sub r8d, eax
+    mov eax, [rsp + 8]
+    sub eax, r8d
+    mov r11d, eax
+    imul eax, r11d, 5
+    add eax, 2
+    xor edx, edx
+    mov ecx, 153
+    div ecx
+    mov [rsp + 16], eax
+    imul ecx, eax, 153
+    add ecx, 2
+    mov eax, ecx
+    xor edx, edx
+    mov ecx, 5
+    div ecx
+    mov edx, r11d
+    sub edx, eax
+    inc edx
+    mov [rsp + 20], edx
+    mov eax, [rsp + 16]
+    cmp eax, 10
+    jl .winter
+    sub eax, 9
+    jmp .have_month
+.winter:
+    add eax, 3
+.have_month:
+    mov [rsp + 24], eax
+    cmp eax, 2
+    jg .no_year_inc
+    inc dword [rsp + 12]
+.no_year_inc:
+    mov eax, [rsp + 0]
+    xor edx, edx
+    mov ecx, 3600
+    div ecx
+    mov [rsp + 28], eax
+    mov eax, edx
+    xor edx, edx
+    mov ecx, 60
+    div ecx
+    mov [rsp + 32], eax
+    mov [rsp + 36], edx
+    mov eax, [rsp + 12]
+    xor edx, edx
+    mov ecx, 1000
+    div ecx
+    add al, '0'
+    mov [net_time_result + 0], al
+    mov eax, edx
+    xor edx, edx
+    mov ecx, 100
+    div ecx
+    add al, '0'
+    mov [net_time_result + 1], al
+    mov eax, edx
+    xor edx, edx
+    mov ecx, 10
+    div ecx
+    add al, '0'
+    mov [net_time_result + 2], al
+    mov eax, edx
+    add al, '0'
+    mov [net_time_result + 3], al
+    mov eax, [rsp + 24]
+    lea rdi, [net_time_result + 4]
+    call net_time_put2
+    mov eax, [rsp + 20]
+    lea rdi, [net_time_result + 6]
+    call net_time_put2
+    mov eax, [rsp + 28]
+    lea rdi, [net_time_result + 8]
+    call net_time_put2
+    mov eax, [rsp + 32]
+    lea rdi, [net_time_result + 10]
+    call net_time_put2
+    mov eax, [rsp + 36]
+    lea rdi, [net_time_result + 12]
+    call net_time_put2
+    add rsp, 64
+    EPILOG
+
+; rdi = server name ptr, rsi = len.  Gets the time from an NTP server.
+; Returns eax = 0 ok (14 digits in net_time_result), 1 no DNS, 2 host/ARP
+; failure, 3 NTP failure.
+net_ntp_get_time:
+    PROLOG
+    call net_dns_lookup
+    test eax, eax
+    jz .resolved
+    EPILOG
+.resolved:
+    lea rdi, [net_ntp_dst]
+    lea rsi, [net_dns_answer]
+    call net_copy4
+    xor ebx, ebx
+.nh_cmp:
+    movzx eax, byte [net_ntp_dst + rbx]
+    movzx ecx, byte [net_ip + rbx]
+    xor eax, ecx
+    movzx ecx, byte [net_mask + rbx]
+    and eax, ecx
+    jnz .nh_gw
+    inc rbx
+    cmp rbx, 4
+    jb .nh_cmp
+    lea rdi, [net_ntp_next_hop]
+    lea rsi, [net_ntp_dst]
+    call net_copy4
+    jmp .nh_done
+.nh_gw:
+    mov eax, [net_gateway]
+    test eax, eax
+    jz .nh_dst
+    lea rdi, [net_ntp_next_hop]
+    lea rsi, [net_gateway]
+    call net_copy4
+    jmp .nh_done
+.nh_dst:
+    lea rdi, [net_ntp_next_hop]
+    lea rsi, [net_ntp_dst]
+    call net_copy4
+.nh_done:
+    lea rdi, [net_ntp_next_hop]
+    call net_arp_resolve
+    test rax, rax
+    jnz .hostfail
+    lea r14, [net_frame_tx]
+    mov rdi, r14
+    mov rsi, 100
+    call net_zero
+    mov eax, [net_arp_mac]
+    mov [r14 + 0], eax
+    mov ax, [net_arp_mac + 4]
+    mov [r14 + 4], ax
+    mov rax, [net_mac]
+    mov [r14 + 6], rax
+    mov byte [r14 + 12], 0x08
+    mov byte [r14 + 13], 0x00
+    mov byte [r14 + 14], 0x45
+    mov byte [r14 + 16], 0
+    mov byte [r14 + 17], 76
+    mov byte [r14 + 22], 64
+    mov byte [r14 + 23], 17
+    mov eax, [net_ip]
+    mov [r14 + 26], eax
+    mov eax, [net_ntp_dst]
+    mov [r14 + 30], eax
+    mov rdi, r14
+    call net_ip_checksum
+    mov byte [r14 + 34], 0x9C
+    mov byte [r14 + 35], 0x42
+    mov byte [r14 + 36], 0
+    mov byte [r14 + 37], 123
+    mov byte [r14 + 38], 0
+    mov byte [r14 + 39], 56
+    mov byte [r14 + 40], 0
+    mov byte [r14 + 41], 0
+    mov byte [r14 + 42], 0x1B
+    mov rdi, r14
+    mov rsi, 76
+    call net_tx
+    test rax, rax
+    jnz .ntpfail
+    call net_now
+    mov rcx, 5000000000
+    add rax, rcx
+    mov r12, rax
+.poll:
+    lea rdi, [net_frame_rx]
+    mov rsi, 1600
+    call net_rx
+    test rax, rax
+    jle .tick
+    mov r15, rax
+    cmp r15, 90
+    jb .tick
+    lea r14, [net_frame_rx]
+    cmp byte [r14 + 12], 0x08
+    jne .tick
+    cmp byte [r14 + 13], 0x00
+    jne .tick
+    cmp byte [r14 + 23], 17
+    jne .tick
+    mov eax, [r14 + 26]
+    cmp eax, [net_ntp_dst]
+    jne .tick
+    mov eax, [r14 + 30]
+    cmp eax, [net_ip]
+    jne .tick
+    movzx eax, byte [r14 + 14]
+    and eax, 0x0F
+    shl eax, 2
+    cmp eax, 20
+    jb .tick
+    lea rbx, [r14 + 14]
+    add rbx, rax
+    lea rcx, [rbx + 56]
+    lea rdx, [r14 + r15]
+    cmp rcx, rdx
+    ja .tick
+    cmp byte [rbx + 0], 0
+    jne .tick
+    cmp byte [rbx + 1], 123
+    jne .tick
+    cmp byte [rbx + 2], 0x9C
+    jne .tick
+    cmp byte [rbx + 3], 0x42
+    jne .tick
+    movzx eax, byte [rbx + 4]
+    shl eax, 8
+    movzx ecx, byte [rbx + 5]
+    or eax, ecx
+    cmp eax, 56
+    jb .tick
+    lea rbp, [rbx + 8]
+    mov al, [rbp]
+    and al, 7
+    cmp al, 4
+    jne .tick
+    mov eax, [rbp + 40]
+    bswap eax
+    test eax, eax
+    jz .tick
+    mov edi, eax
+    call net_format_ntp_time
+    xor eax, eax
+    EPILOG
+.tick:
+    call net_now
+    cmp rax, r12
+    jb .poll
+.ntpfail:
+    mov eax, 3
+    EPILOG
+.hostfail:
+    mov eax, 2
+    EPILOG
+
+h_inetconn_gettime:
+    HP
+    mov rdi, 0
+    mov rsi, r13
+    mov rdx, r14
+    call get_arg
+    test rax, rax
+    jz .missing
+    mov rbx, rax
+    mov rdi, rbx
+    lea rsi, [string_class]
+    call net_check_class
+    test rax, rax
+    jnz .type
+    mov rdi, [rbx + OBJ_DATA]
+    mov rsi, [rbx + OBJ_LEN]
+    call net_ntp_get_time
+    test eax, eax
+    jz .ok
+    cmp eax, 1
+    je .no_dns
+    cmp eax, 2
+    je .notfound
+    lea rdi, [txt_ntp_failed]
+    call make_error_z
+    HR
+.ok:
+    lea rdi, [net_time_result]
+    mov rsi, 14
+    call make_string
     HR
 .missing:
     call error_arg_missing
@@ -1183,7 +1637,7 @@ dhcp_build:
     ; Ethernet header.
     mov dword [r14 + 0], 0xFFFFFFFF
     mov word [r14 + 4], 0xFFFF
-    mov rax, [e1000_mac]
+    mov rax, [net_mac]
     mov [r14 + 6], rax
     mov byte [r14 + 12], 0x08
     mov byte [r14 + 13], 0
@@ -1212,7 +1666,7 @@ dhcp_build:
     lea rdi, [r14 + 46]
     call net_store_be32
     mov byte [r14 + 52], 0x80
-    mov rax, [e1000_mac]
+    mov rax, [net_mac]
     mov [r14 + 70], rax
     mov byte [r14 + 278], 0x63
     mov byte [r14 + 279], 0x82
@@ -1390,7 +1844,7 @@ dhcp_acquire:
     call dhcp_build
     mov rsi, rax
     lea rdi, [net_frame_tx]
-    call e1000_tx
+    call net_tx
     test rax, rax
     jnz .fail
     call net_now
@@ -1400,7 +1854,7 @@ dhcp_acquire:
 .offer_poll:
     lea rdi, [net_frame_rx]
     mov rsi, 1600
-    call e1000_rx
+    call net_rx
     test rax, rax
     jle .offer_tick
     mov rsi, rax
@@ -1421,7 +1875,7 @@ dhcp_acquire:
     call dhcp_build
     mov rsi, rax
     lea rdi, [net_frame_tx]
-    call e1000_tx
+    call net_tx
     test rax, rax
     jnz .fail
     call net_now
@@ -1431,7 +1885,7 @@ dhcp_acquire:
 .ack_poll:
     lea rdi, [net_frame_rx]
     mov rsi, 1600
-    call e1000_rx
+    call net_rx
     test rax, rax
     jle .ack_tick
     mov rsi, rax
@@ -1487,7 +1941,7 @@ net_arp_resolve:
     call net_zero
     mov dword [r14 + 0], 0xFFFFFFFF
     mov word [r14 + 4], 0xFFFF
-    mov rax, [e1000_mac]
+    mov rax, [net_mac]
     mov [r14 + 6], rax
     mov byte [r14 + 12], 0x08
     mov byte [r14 + 13], 0x06
@@ -1499,7 +1953,7 @@ net_arp_resolve:
     mov byte [r14 + 19], 4
     mov byte [r14 + 20], 0
     mov byte [r14 + 21], 1
-    mov rax, [e1000_mac]
+    mov rax, [net_mac]
     mov [r14 + 22], rax
     mov eax, [net_ip]
     mov [r14 + 28], eax
@@ -1507,7 +1961,7 @@ net_arp_resolve:
     mov [r14 + 38], eax
     mov rdi, r14
     mov rsi, 60
-    call e1000_tx
+    call net_tx
     test rax, rax
     jnz .fail
     call net_now
@@ -1517,7 +1971,7 @@ net_arp_resolve:
 .poll:
     lea rdi, [net_frame_rx]
     mov rsi, 1600
-    call e1000_rx
+    call net_rx
     test rax, rax
     jle .tick
     mov r14d, eax
@@ -1613,7 +2067,7 @@ net_dns_build_query:
     mov [r14 + 0], eax
     mov ax, [net_arp_mac + 4]
     mov [r14 + 4], ax
-    mov rax, [e1000_mac]
+    mov rax, [net_mac]
     mov [r14 + 6], rax
     mov byte [r14 + 12], 0x08
     mov byte [r14 + 13], 0
@@ -1823,24 +2277,69 @@ net_dns_parse_reply:
     EPILOG
 
 ; ---------------------------------------------------------------
+; Network backend wrappers.
+; rdi = frame pointer, rsi = length.  Returns rax = 0 or -1.
+net_tx:
+    cmp qword [net_backend], 2
+    je usb_net_tx
+    jmp e1000_tx
+
+; rdi = buffer pointer, rsi = maximum length.  Returns rax = length or 0.
+net_rx:
+    cmp qword [net_backend], 2
+    je usb_net_rx
+    jmp e1000_rx
+
+; edi = 1 to enable promiscuous mode, 0 to disable.
+net_set_promisc:
+    cmp qword [net_backend], 2
+    je usb_net_set_promisc
+    jmp e1000_set_promisc
+
+; ---------------------------------------------------------------
 ; Device creation at boot.
 net_init:
     PROLOG
     call e1000_init
-    cmp qword [e1000_present], 0
-    je .done
     cmp qword [dev_net_obj], 0
     jne .done
+
+    cmp qword [usb_net_active], 0
+    je .try_e1000
+    mov qword [net_backend], 2
+    lea rdi, [net_mac]
+    lea rsi, [usb_net_mac]
+    call net_copy4
+    mov ax, [usb_net_mac + 4]
+    mov [net_mac + 4], ax
+    lea r14, [txt_usb_net_dev_name]
+    mov r13, 12
+    lea r15, [usbnetworkdevice_class]
+    jmp .have_backend
+
+.try_e1000:
+    cmp qword [e1000_present], 0
+    je .done
+    mov qword [net_backend], 1
+    lea rdi, [net_mac]
+    lea rsi, [e1000_mac]
+    call net_copy4
+    mov ax, [e1000_mac + 4]
+    mov [net_mac + 4], ax
+    lea r14, [txt_net_dev_name]
+    mov r13, 20
+    lea r15, [e1000networkdevice_class]
+
+.have_backend:
     mov rdi, 32
     call data_alloc
     mov r12, rax
-    lea rcx, [txt_net_dev_name]
-    mov [r12 + 0], rcx
-    mov qword [r12 + 8], 20
+    mov [r12 + 0], r14
+    mov [r12 + 8], r13
     lea rcx, [txt_net_kind]
     mov [r12 + 16], rcx
     mov qword [r12 + 24], 7
-    lea rdi, [e1000networkdevice_class]
+    mov rdi, r15
     mov rsi, r12
     mov rdx, 32
     call make_object_span
@@ -1851,6 +2350,8 @@ net_init:
 ; ---------------------------------------------------------------
 ; State.
 align 8
+net_backend:        resq 1
+net_mac:            resb 8
 net_promisc:        resq 1
 net_ip:             resb 4
 net_mask:           resb 4
@@ -1869,6 +2370,10 @@ net_has_ip:         resq 1
 net_arp_valid:      resq 1
 net_dhcp_xid:       resd 1
 net_dns_id:         resw 1
+align 8
+net_ntp_dst:        resb 4
+net_ntp_next_hop:   resb 4
+net_time_result:    resb 16
 align 8
 net_frame_tx:       resb 1600
 net_frame_rx:       resb 1600

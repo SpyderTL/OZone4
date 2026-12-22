@@ -84,7 +84,7 @@ network_class:
 networkconnection_class:
         .word   cn_NetConn, 17, 0, netconn_imeth, 0, 0, 0, 0
 internetconnection_class:
-        .word   cn_InetConn, 18, networkconnection_class, inetconn_imeth, 0, 0, 0, 0
+        .word   cn_InetConn, 18, 0, inetconn_imeth, 0, 0, 0, 0
 internetpacket_class:
         .word   cn_InetPacket, 14, 0, inetpacket_imeth, inetpacket_smeth, 0, 0, 0
 tcppacket_class:
@@ -148,6 +148,7 @@ n_Send:             .ascii "Send"
 n_Receive:          .ascii "Receive"
 n_Close:            .ascii "Close"
 n_GetInternetConnection: .ascii "GetInternetConnection"
+n_GetNetworkConnection: .ascii "GetNetworkConnection"
 n_GetIPAddress4:    .ascii "GetIPAddress4"
 n_GetIPAddress6:    .ascii "GetIPAddress6"
 n_GetGatewayAddress4: .ascii "GetGatewayAddress4"
@@ -187,6 +188,7 @@ netconn_imeth:
         MENT n_GetClass, 8, h_get_class
         .word 0, 0, 0
 inetconn_imeth:
+        MENT n_GetNetworkConnection, 20, h_inet_getnetworkconn
         MENT n_GetIPAddress4, 13, h_inet_getip4
         MENT n_GetIPAddress6, 13, h_not_supported
         MENT n_GetGatewayAddress4, 18, h_inet_getgw4
@@ -1017,18 +1019,20 @@ h_netconn_tostring:
 
 h_netconn_getinternet:
         push    {r4, lr}
+        mov     r4, r0
         bl      net_conn_check_open
         cmp     r0, #0
         bne     nci_closed
         bl      net_dhcp_acquire
         cmp     r0, #0
         bne     nci_fail
-        mov     r0, #4
+        mov     r0, #8
         bl      data_alloc
         mov     r1, #1
         str     r1, [r0]
+        str     r4, [r0, #4]
         mov     r1, r0
-        mov     r2, #4
+        mov     r2, #8
         ldr     r0, =internetconnection_class
         bl      make_object_span
         pop     {r4, pc}
@@ -1043,6 +1047,11 @@ nci_fail:
         pop     {r4, pc}
 .ltorg
 
+h_inet_getnetworkconn:
+        ldr     r0, [r0, #OBJ_DATA]
+        ldr     r0, [r0, #4]
+        bx      lr
+.ltorg
 h_inet_getip4:
         ldr     r0, =net_ip
         b       make_ip_obj_ptr

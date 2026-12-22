@@ -136,7 +136,7 @@ device_matches_filter:
 ; Device objects of the x86-64 PC.
 platform_devices_init:
     PROLOG
-    lea rdi, [x86_consoledevice_class]
+    lea rdi, [x64_consoledevice_class]
     lea rsi, [pdev_console_name]
     mov rdx, 11
     lea rcx, [pdev_console_kind]
@@ -144,7 +144,7 @@ platform_devices_init:
     call make_device_obj
     mov [dev_console_obj], rax
 
-    lea rdi, [x86_clockdevice_class]
+    lea rdi, [x64_clockdevice_class]
     lea rsi, [pdev_clock_name]
     mov rdx, 12
     lea rcx, [pdev_clock_kind]
@@ -152,13 +152,24 @@ platform_devices_init:
     call make_device_obj
     mov [dev_clock_obj], rax
 
-    lea rdi, [x86_keyboarddevice_class]
+    lea rdi, [x64_keyboarddevice_class]
     lea rsi, [pdev_kbd_name]
     mov rdx, 13
     lea rcx, [pdev_kbd_kind]
     mov r8, 8
     call make_device_obj
     mov [dev_kbd_obj], rax
+
+    cmp qword [usb_kbd_active], 0
+    je .no_usb_kbd
+    lea rdi, [usb_keyboard_class]
+    lea rsi, [pdev_usbkbd_name]
+    mov rdx, 12
+    lea rcx, [pdev_kbd_kind]
+    mov r8, 8
+    call make_device_obj
+    mov [dev_usbkbd_obj], rax
+.no_usb_kbd:
 
     lea rdi, [vga_graphicsdevice_class]
     lea rsi, [pdev_gfx_name]
@@ -221,9 +232,11 @@ vga_renderer_class:     dq cn_VgaRenderer, 11, renderer_class, 0, 0, 0, 0
 consolerenderer_class:  dq cn_ConsoleRenderer, 15, renderer_class, 0, 0, 0, 0
 image_class:            dq cn_Image, 5, 0, image_imeth, image_smeth, 0, 0
 imagerenderer_class:    dq cn_ImageRenderer, 13, renderer_class, 0, 0, 0, 0
-x86_consoledevice_class: dq cn_X86ConsoleDevice, 16, device_class, 0, 0, 0, 0
-x86_clockdevice_class:   dq cn_X86ClockDevice, 14, device_class, 0, 0, 0, 0
-x86_keyboarddevice_class: dq cn_X86KeyboardDevice, 17, device_class, 0, 0, 0, 0
+x64_consoledevice_class: dq cn_X64ConsoleDevice, 16, device_class, 0, 0, 0, 0
+x64_clockdevice_class:   dq cn_X64ClockDevice, 14, device_class, 0, 0, 0, 0
+x64_keyboarddevice_class: dq cn_X64KeyboardDevice, 17, device_class, 0, 0, 0, 0
+usb_device_class:        dq cn_UsbDevice, 9, device_class, 0, 0, 0, 0
+usb_keyboard_class:      dq cn_UsbKeyboard, 11, usb_device_class, 0, 0, 0, 0
 
 class_list:
     dq string_class, integer16_class, class_class, console_class
@@ -236,16 +249,17 @@ class_list:
     dq graphicsdevice_class, vga_graphicsdevice_class, bochs_graphicsdevice_class, displaymode_class
     dq renderer_class, vga_renderer_class, consolerenderer_class
     dq image_class, imagerenderer_class
-    dq networkdevice_class, e1000networkdevice_class, network_class
+    dq usb_device_class, usb_keyboard_class
+    dq networkdevice_class, e1000networkdevice_class, usbnetworkdevice_class, network_class
     dq networkconnection_class, internetconnection_class
     dq internetpacket_class, tcppacket_class, udppacket_class
     dq ipaddress_class, macaddress_class
-    dq x86_consoledevice_class, x86_clockdevice_class, x86_keyboarddevice_class
+    dq x64_consoledevice_class, x64_clockdevice_class, x64_keyboarddevice_class
     dq 0
 
 static_devices:
     dq dev_gfx_obj, dev_bochs_gfx_obj, dev_console_obj, dev_clock_obj, dev_kbd_obj
-    dq dev_net_obj, 0
+    dq dev_usbkbd_obj, dev_net_obj, 0
 
 ; ---------------------------------------------------------------
 ; Method tables.
@@ -511,9 +525,11 @@ cn_VgaRenderer:         db "VgaRenderer"
 cn_ConsoleRenderer:     db "ConsoleRenderer"
 cn_Image:               db "Image"
 cn_ImageRenderer:       db "ImageRenderer"
-cn_X86ConsoleDevice:    db "X86ConsoleDevice"
-cn_X86ClockDevice:      db "X86ClockDevice"
-cn_X86KeyboardDevice:   db "X86KeyboardDevice"
+cn_X64ConsoleDevice:    db "X64ConsoleDevice"
+cn_X64ClockDevice:      db "X64ClockDevice"
+cn_X64KeyboardDevice:   db "X64KeyboardDevice"
+cn_UsbDevice:           db "UsbDevice"
+cn_UsbKeyboard:         db "UsbKeyboard"
 
 n_Upper:        db "Upper"
 n_Lower:        db "Lower"
@@ -599,6 +615,7 @@ pdev_console_kind:  db "console"
 pdev_clock_name:    db "System Timer"
 pdev_clock_kind:    db "clock"
 pdev_kbd_name:      db "PS/2 Keyboard"
+pdev_usbkbd_name:   db "USB Keyboard"
 pdev_kbd_kind:      db "keyboard"
 pdev_gfx_name:      db "VGA Graphics"
 pdev_gfx_kind:      db "graphics"
@@ -609,6 +626,7 @@ align 8
 dev_console_obj:            resq 1
 dev_clock_obj:              resq 1
 dev_kbd_obj:                resq 1
+dev_usbkbd_obj:             resq 1
 dev_gfx_obj:                resq 1
 dev_net_obj:                resq 1
 dev_bochs_gfx_obj:          resq 1
