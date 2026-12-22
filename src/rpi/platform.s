@@ -506,6 +506,13 @@ console_backspace:
         mov     r1, r7
         mov     r2, #' '
         bl      fb_draw_glyph
+        @ Refresh the serial mirror too.
+        mov     r0, #8
+        bl      uart_putc
+        mov     r0, #' '
+        bl      uart_putc
+        mov     r0, #8
+        bl      uart_putc
 cb_done:
         pop     {r4-r9, pc}
 

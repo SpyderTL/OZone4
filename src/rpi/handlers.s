@@ -53,7 +53,7 @@
 .global h_storage_getremovable, h_storage_getblocksize, h_storage_readblock
 .global h_storage_writeblock, h_storage_getpartitions, h_storage_getfilesystem
 .global h_clock_ticks
-.global h_system_shutdown, h_system_reset, h_system_getplatform
+.global h_system_shutdown, h_system_reset, h_system_getplatform, h_system_getavailablememory
 .global h_system_getdevices, h_system_getprocessors, h_processor_getindex, h_processor_tostring
 .global h_system_getconsole, h_system_getkeyboard
 .global h_system_getclock, h_system_getstorage, h_system_getgraphics
@@ -1137,10 +1137,8 @@ h_list_getcapacity:
         bl      make_int16
         HR
 h_list_first:
-        HP
         b       h_array_first
 h_list_last:
-        HP
         b       h_array_last
 h_list_create:
         HP
@@ -1484,6 +1482,20 @@ h_system_getplatform:
         ldr     r0, =txt_platform
         mov     r1, #22
         b       make_string
+h_system_getavailablememory:
+        ldr     r1, =cell_heap
+        ldr     r2, [r1]
+        ldr     r1, =0x01800000
+        sub     r2, r1, r2
+        ldr     r1, =data_heap
+        ldr     r3, [r1]
+        ldr     r1, =0x04000000
+        sub     r3, r1, r3
+        add     r0, r2, r3
+        ldr     r1, =32767
+        cmp     r0, r1
+        movhi   r0, r1
+        b       make_int16
 h_system_getdevices:
         mov     r0, #0
         mov     r1, #0

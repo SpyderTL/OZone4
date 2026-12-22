@@ -31,7 +31,7 @@
 .global h_system_getdevices, h_system_getprocessors, h_processor_getindex, h_processor_tostring
 .global h_system_getconsole, h_system_getkeyboard
 .global h_system_getclock, h_system_getstorage, h_system_getgraphics
-.global h_system_getaudio, h_system_getnetwork
+.global h_system_getaudio, h_system_getnetwork, h_system_getavailablememory
 .global print_result, print_bytes_raw, is_array_obj, sdivmod
 .global make_concat_string
 
@@ -1001,10 +1001,8 @@ h_list_getcapacity:
         bl      make_int16
         HR
 h_list_first:
-        HP
         b       h_array_first
 h_list_last:
-        HP
         b       h_array_last
 h_list_create:
         HP
@@ -1323,6 +1321,23 @@ h_system_getplatform:
         ldr     x0, =txt_platform
         mov     x1, #22
         b       make_string
+h_system_getavailablememory:
+        PROLOG
+        ldr     x1, =cell_heap
+        ldr     x2, [x1]
+        ldr     x3, =CELLEND
+        sub     x4, x3, x2
+        ldr     x1, =data_heap
+        ldr     x2, [x1]
+        ldr     x3, =DATAEND
+        sub     x5, x3, x2
+        add     x0, x4, x5
+        ldr     x1, =32767
+        cmp     x0, x1
+        b.ls    1f
+        mov     x0, x1
+1:      bl      make_int16
+        EPILOG
 h_system_getdevices:
         mov     x0, #0
         mov     x1, #0

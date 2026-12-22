@@ -262,6 +262,7 @@ pi_devices_init:
         bl      obj_new
         ldr     r1, =dev_console_renderer_obj
         str     r0, [r1]
+        bl      net_update_device
         pop     {r4, pc}
 .ltorg
 

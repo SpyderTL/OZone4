@@ -118,6 +118,9 @@ build_device_list:
         mov     x24, #0
 3:      cmp     x24, x22
         b.hs    5f
+        ldr     w0, [x23, #4]            // kind
+        cmp     w0, #3                   // network handled by NetworkDevice
+        b.eq    4f
         ldr     w0, [x23, #0]            // present
         cbz     w0, 4f
         mov     x0, x23
@@ -306,11 +309,15 @@ class_list:
         .quad rpi_consoledevice_class, rpi_clockdevice_class
         .quad rpi_storagedevice_class, rpi_usbcontroller_class
         .quad usb_device_class, usb_keyboard_class, usb_hub_class
+        .quad networkdevice_class, usbnetworkdevice_class, network_class
+        .quad networkconnection_class, internetconnection_class
+        .quad internetpacket_class, tcppacket_class, udppacket_class
+        .quad ipaddress_class, macaddress_class
         .quad 0
 
 static_devices:
         .quad dev_gfx_obj, dev_console_obj, dev_clock_obj
-        .quad dev_storage_obj, dev_usbctrl_obj, 0
+        .quad dev_storage_obj, dev_usbctrl_obj, dev_net_obj, 0
 
 // ---------------------------------------------------------------
 // Method tables.
@@ -365,6 +372,7 @@ system_smeth:
         MENT n_Shutdown, 8, h_system_shutdown
         MENT n_Reset, 5, h_system_reset
         MENT n_GetPlatform, 11, h_system_getplatform
+        MENT n_GetAvailableMemory, 18, h_system_getavailablememory
         MENT n_GetDevices, 10, h_system_getdevices
         MENT n_GetProcessors, 13, h_system_getprocessors
         MENT n_GetConsoleDevices, 17, h_system_getconsole
@@ -573,6 +581,7 @@ n_GetMessage:   .ascii "GetMessage"
 n_Shutdown:     .ascii "Shutdown"
 n_Reset:        .ascii "Reset"
 n_GetPlatform:  .ascii "GetPlatform"
+n_GetAvailableMemory: .ascii "GetAvailableMemory"
 n_GetDevices:   .ascii "GetDevices"
 n_GetProcessors: .ascii "GetProcessors"
 n_GetConsoleDevices: .ascii "GetConsoleDevices"

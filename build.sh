@@ -33,19 +33,19 @@ echo "built build/ozone4.prg ($(stat -c %s build/ozone4.prg) bytes)"
 ARM_BIN="${ARM_BIN:-$HOME/AppData/Local/ozone4-tools/arm/xpack-arm-none-eabi-gcc-13.2.1-1.1/bin}"
 mkdir -p build/rpi
 rm -f build/rpi/*.o build/kernel.elf build/kernel.img build/kernel-qemu.elf build/kernel-qemu.img
-for f in platform usb core classes handlers pi_classes; do
+for f in platform usb core classes handlers pi_classes net; do
     "$ARM_BIN/arm-none-eabi-as" -march=armv6 -I src/rpi -o "build/rpi/$f.o" "src/rpi/$f.s"
 done
 "$ARM_BIN/arm-none-eabi-ld" -T src/rpi/kernel.ld -o build/kernel.elf \
     build/rpi/platform.o build/rpi/usb.o build/rpi/core.o \
-    build/rpi/classes.o build/rpi/handlers.o build/rpi/pi_classes.o
+    build/rpi/classes.o build/rpi/handlers.o build/rpi/pi_classes.o build/rpi/net.o
 "$ARM_BIN/arm-none-eabi-objcopy" -O binary build/kernel.elf build/kernel.img
 echo "built build/kernel.img ($(stat -c %s build/kernel.img) bytes)"
 
 # QEMU's raspi1ap machine loads a raw kernel at 0x10000 instead of 0x8000.
 "$ARM_BIN/arm-none-eabi-ld" -T src/rpi/kernel-qemu.ld -o build/kernel-qemu.elf \
     build/rpi/platform.o build/rpi/usb.o build/rpi/core.o \
-    build/rpi/classes.o build/rpi/handlers.o build/rpi/pi_classes.o
+    build/rpi/classes.o build/rpi/handlers.o build/rpi/pi_classes.o build/rpi/net.o
 "$ARM_BIN/arm-none-eabi-objcopy" -O binary build/kernel-qemu.elf build/kernel-qemu.img
 echo "built build/kernel-qemu.img ($(stat -c %s build/kernel-qemu.img) bytes)"
 
@@ -53,11 +53,11 @@ echo "built build/kernel-qemu.img ($(stat -c %s build/kernel-qemu.img) bytes)"
 AARCH64_BIN="${AARCH64_BIN:-$HOME/AppData/Local/ozone4-tools/aarch64/xpack-aarch64-none-elf-gcc-13.2.1-1.1/bin}"
 mkdir -p build/rpi4
 rm -f build/rpi4/*.o build/kernel8.elf build/kernel8.img
-for f in platform usb core classes handlers pi4_classes; do
+for f in platform usb core classes handlers pi4_classes net genet; do
     "$AARCH64_BIN/aarch64-none-elf-as" -I src/rpi4 -o "build/rpi4/$f.o" "src/rpi4/$f.s"
 done
 "$AARCH64_BIN/aarch64-none-elf-ld" -T src/rpi4/kernel8.ld -o build/kernel8.elf \
     build/rpi4/platform.o build/rpi4/usb.o build/rpi4/core.o \
-    build/rpi4/classes.o build/rpi4/handlers.o build/rpi4/pi4_classes.o
+    build/rpi4/classes.o build/rpi4/handlers.o build/rpi4/pi4_classes.o build/rpi4/net.o build/rpi4/genet.o
 "$AARCH64_BIN/aarch64-none-elf-objcopy" -O binary build/kernel8.elf build/kernel8.img
 echo "built build/kernel8.img ($(stat -c %s build/kernel8.img) bytes)"

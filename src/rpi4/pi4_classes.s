@@ -215,6 +215,7 @@ pi_devices_init:
         bl      obj_new
         ldr     x1, =dev_console_renderer_obj
         str     x0, [x1]
+        bl      net_init
         EPILOG
 
 append_int_msg:

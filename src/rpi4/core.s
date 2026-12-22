@@ -1286,24 +1286,23 @@ history_newer:
 
 history_show:
         SAVE_ALL
+        ldr     x19, =line_len
+        ldr     x22, [x19]                // old line length for erase
         ldr     x0, =hist_sel
         ldr     x0, [x0]
         cbnz    x0, 1f
-        ldr     x0, =line_len
-        str     xzr, [x0]
+        str     xzr, [x19]
         ldr     x0, =line_buf
         strb    wzr, [x0]
         b       3f
 1:      ldr     x1, =hist_count
         ldr     x1, [x1]
-        sub     x0, x1, x0
-        sub     x0, x0, #1
+        sub     x0, x1, x0               // hist_count - hist_sel
         bl      history_slot
         mov     x20, x0
         ldrb    w21, [x20]
         add     x20, x20, #1
-        ldr     x0, =line_len
-        str     x21, [x0]
+        str     x21, [x19]
         ldr     x19, =line_buf
         mov     x2, #0
 2:      cmp     x2, x21
@@ -1313,9 +1312,12 @@ history_show:
         add     x2, x2, #1
         b       2b
 21:     strb    wzr, [x19, x21]
-3:      mov     w0, #13
-        bl      console_write
-        mov     w0, #'>'
+3:      add     x20, x22, #1              // erase old prompt + line
+31:     cbz     x20, 32f
+        bl      console_backspace
+        sub     x20, x20, #1
+        b       31b
+32:     mov     w0, #'>'
         bl      console_write
         ldr     x19, =line_buf
         ldr     x20, =line_len

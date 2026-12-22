@@ -47,6 +47,11 @@
 .equ UE_INTERVAL,   40
 .equ UE_PROD_LEN,   44
 .equ UE_PROD_BUF,   48
+.equ UE_NET_DATA,   108
+.equ UE_NET_IN_EP,  112
+.equ UE_NET_IN_MPS, 116
+.equ UE_NET_OUT_EP, 120
+.equ UE_CONFIG,     124
 
 .equ KEY_NONE,      0xff
 .equ KEY_UP,        0x80
@@ -65,6 +70,9 @@
 .section .text
 .global usb_init, usb_poll
 .global usb_entries, usb_device_count
+.global usb_ctrl_msg, usb_parse_string, delay_ms, usb_cur_addr
+.global usb_bulk_out, usb_bulk_in
+.global usb_dummy_buf, usb_string_buf, usb_cfg_buf
 
 @ ---------------------------------------------------------------
 @ Wait r0 milliseconds using the 1 MHz system timer.
@@ -199,6 +207,7 @@ usb_port_reset:
 upr_none:
         mvn     r0, #0
         pop     {r4-r6, pc}
+.ltorg
 
 @ ---------------------------------------------------------------
 @ Channel programming.  Global request block:
@@ -270,6 +279,7 @@ usb_channel_program:
         DSB
         str     r5, [r4, #HCCHAR]
         pop     {r4-r8, pc}
+.ltorg
 
 @ Wait for the current channel to halt.  r0 = 0 success, -1 error/timeout.
 usb_channel_wait:
@@ -305,6 +315,7 @@ usb_channel_wait:
         mov     r1, #0
         str     r1, [r4, #HCCHAR]
         pop     {r4-r6, pc}
+.ltorg
 
 @ Perform a complete blocking channel transfer, with a few retries.
 usb_do_xfer:
@@ -317,6 +328,7 @@ usb_do_xfer:
         subs    r4, r4, #1
         bne     1b
 2:      pop     {r4, pc}
+.ltorg
 
 @ ---------------------------------------------------------------
 @ Control transfer.  r0 = setup packet, r1 = buffer, r2 = length,
@@ -437,6 +449,7 @@ usb_ctrl_msg:
         mov     r3, r10
         bl      usb_control_execute
         pop     {r4-r11, pc}
+.ltorg
 
 @ ---------------------------------------------------------------
 @ Convert a UTF-16LE USB string descriptor in usb_string_buf into ASCII
@@ -472,6 +485,7 @@ ups_done:
 ups_empty:
         mov     r0, #0
         pop     {r4-r7, pc}
+.ltorg
 
 @ ---------------------------------------------------------------
 @ Enumerate the root-port device.  Fills usb_entries[0] and sets up the
@@ -533,9 +547,57 @@ usb_enumerate:
         str     r0, [r4, #UE_VID]
         ldrh    r0, [r5, #10]
         str     r0, [r4, #UE_PID]
+        @ Detect SMSC LAN95xx Ethernet (Pi 1 B built-in LAN9512/LAN9514,
+        @ VID 0424, PID ec00, plus the other LAN95xx Ethernet functions).
+        ldr     r0, =usb_enum_smsc_flag
+        mov     r1, #0
+        str     r1, [r0]
+        ldrh    r2, [r5, #8]
+        ldr     r3, =0x0424
+        cmp     r2, r3
+        bne     ue_smsc_done
+        ldrh    r2, [r5, #10]
+        ldr     r3, =0xec00
+        cmp     r2, r3
+        beq     ue_smsc_yes
+        ldr     r3, =0x9500
+        cmp     r2, r3
+        beq     ue_smsc_yes
+        ldr     r3, =0x9730
+        cmp     r2, r3
+        beq     ue_smsc_yes
+        ldr     r3, =0x9900
+        cmp     r2, r3
+        beq     ue_smsc_yes
+        ldr     r3, =0x9e00
+        cmp     r2, r3
+        bne     ue_smsc_done
+ue_smsc_yes:
+        mov     r1, #1
+        str     r1, [r0]
+ue_smsc_done:
         ldrb    r0, [r5, #4]
         str     r0, [r4, #UE_CLASS]
         ldrb    r11, [r5, #15]          @ iProduct
+        @ Choose configuration descriptor 1 for QEMU usb-net
+        @ (0525:a4a2 has RNDIS as config 0 and CDC ECM as config 1).
+        mov     r0, #0
+        ldr     r1, =usb_enum_cfg_index
+        str     r0, [r1]
+        ldrb    r2, [r5, #17]           @ bNumConfigurations
+        cmp     r2, #2
+        blo     ue_cfg_chosen
+        ldrh    r2, [r5, #8]
+        ldr     r3, =0x0525
+        cmp     r2, r3
+        bne     ue_cfg_chosen
+        ldrh    r2, [r5, #10]
+        ldr     r3, =0xa4a2
+        cmp     r2, r3
+        bne     ue_cfg_chosen
+        mov     r0, #1
+        str     r0, [r1]
+ue_cfg_chosen:
 
         @ SET_ADDRESS(new address).
         ldr     r0, =usb_enum_new_addr
@@ -553,14 +615,19 @@ usb_enumerate:
         ldr     r1, =usb_enum_new_addr
         ldr     r1, [r1]
         str     r1, [r0]
+        GET_ENTRY r4
+        str     r1, [r4, #UE_ADDR]
         mov     r0, #5
         bl      delay_ms
         GET_ENTRY r4
 
-        @ GET_DESCRIPTOR(Configuration, 0, 9 bytes) to get wTotalLength.
+        @ GET_DESCRIPTOR(Configuration, cfg_index, 9 bytes) to get wTotalLength.
         mov     r0, #0x80
         mov     r1, #6
-        mov     r2, #0x0200
+        ldr     r2, =0x0200
+        ldr     r3, =usb_enum_cfg_index
+        ldr     r3, [r3]
+        orr     r2, r2, r3
         mov     r3, #0
         mov     r4, #9
         ldr     r5, =usb_cfg_buf
@@ -582,10 +649,13 @@ usb_enumerate:
         bne     5f
         mov     r9, #1
 5:
-        @ GET_DESCRIPTOR(Configuration, 0, wTotalLength).
+        @ GET_DESCRIPTOR(Configuration, cfg_index, wTotalLength).
         mov     r0, #0x80
         mov     r1, #6
-        mov     r2, #0x0200
+        ldr     r2, =0x0200
+        ldr     r3, =usb_enum_cfg_index
+        ldr     r3, [r3]
+        orr     r2, r2, r3
         mov     r3, #0
         mov     r4, r10
         ldr     r5, =usb_cfg_buf
@@ -594,14 +664,20 @@ usb_enumerate:
         cmp     r0, #0
         bne     ue_fail
 
-        @ Parse interfaces and endpoints for a HID boot keyboard and hub.
+        @ Parse interfaces and endpoints for a HID boot keyboard, hub
+        @ and USB CDC ECM network adapter.
         GET_ENTRY r4
-        str     r9, [r4, #124]          @ save bConfigurationValue
+        str     r9, [r4, #UE_CONFIG]
         ldr     r5, =usb_cfg_buf
         mov     r0, #0                  @ current interface is keyboard?
         mov     r1, #0                  @ seen hub interface?
         mov     r2, #0                  @ seen HID interface?
         mov     r3, #0                  @ offset
+        ldr     r6, =usb_enum_net_flag
+        mov     r7, #0
+        str     r7, [r6]
+        ldr     r6, =usb_enum_data_active
+        str     r7, [r6]
 ue_parse_loop:
         cmp     r3, r10
         bhs     ue_parse_done
@@ -617,6 +693,35 @@ ue_parse_loop:
         bne     ue_check_endpoint
         ldrb    r8, [r6, #5]            @ bInterfaceClass
         mov     r0, #0
+        ldr     r12, =usb_enum_data_active
+        mov     r9, #0
+        str     r9, [r12]
+        cmp     r8, #2                  @ CDC communications
+        bne     ue_iface_other
+        ldrb    r12, [r6, #6]           @ bInterfaceSubClass
+        cmp     r12, #6                 @ Ethernet Networking
+        bne     ue_parse_next
+        ldrb    r12, [r6, #2]           @ control interface number
+        str     r12, [r4, #UE_IFACE]
+        ldr     r12, =usb_enum_net_flag
+        mov     r9, #1
+        str     r9, [r12]
+        b       ue_parse_next
+ue_iface_other:
+        cmp     r8, #10                 @ CDC data
+        bne     ue_iface_not_data
+        ldrb    r12, [r6, #3]           @ bAlternateSetting
+        cmp     r12, #1
+        bne     ue_parse_next
+        ldrb    r12, [r6, #2]           @ data interface number
+        str     r12, [r4, #UE_NET_DATA]
+        ldr     r12, =usb_enum_data_active
+        mov     r9, #1
+        str     r9, [r12]
+        ldr     r12, =usb_enum_net_flag
+        str     r9, [r12]
+        b       ue_parse_next
+ue_iface_not_data:
         cmp     r8, #3                  @ HID
         bne     ue_iface_hub
         mov     r2, #1
@@ -638,10 +743,47 @@ ue_iface_hub:
         mov     r1, #1
         b       ue_parse_next
 ue_check_endpoint:
+        cmp     r8, #0x24               @ CDC functional descriptor
+        bne     ue_check_ep_type
+        ldrb    r12, [r6, #2]           @ bDescriptorSubType
+        cmp     r12, #0x0F              @ Ethernet Networking
+        bne     ue_parse_next
+        ldrb    r12, [r6, #3]           @ iMACAddress
+        str     r12, [r4, #UE_INTERVAL]
+        b       ue_parse_next
+ue_check_ep_type:
         cmp     r8, #5                  @ endpoint
         bne     ue_parse_next
         cmp     r0, #0                  @ keyboard interface?
+        bne     ue_kbd_endpoint
+        ldr     r12, =usb_enum_smsc_flag
+        ldr     r12, [r12]
+        cmp     r12, #0
+        bne     ue_net_endpoint
+        ldr     r12, =usb_enum_data_active
+        ldr     r12, [r12]
+        cmp     r12, #0
         beq     ue_parse_next
+ue_net_endpoint:
+        ldrb    r8, [r6, #2]            @ bEndpointAddress
+        ldrb    r12, [r6, #3]
+        and     r12, r12, #3
+        cmp     r12, #2                 @ bulk
+        bne     ue_parse_next
+        ldrh    r12, [r6, #4]
+        lsl     r12, r12, #21
+        lsr     r12, r12, #21
+        tst     r8, #0x80
+        beq     ue_net_ep_out
+        and     r8, r8, #0x0F
+        str     r8, [r4, #UE_NET_IN_EP]
+        str     r12, [r4, #UE_NET_IN_MPS]
+        b       ue_parse_next
+ue_net_ep_out:
+        and     r8, r8, #0x0F
+        str     r8, [r4, #UE_NET_OUT_EP]
+        b       ue_parse_next
+ue_kbd_endpoint:
         ldrb    r8, [r6, #2]            @ bEndpointAddress
         tst     r8, #0x80
         beq     ue_parse_next
@@ -661,7 +803,15 @@ ue_parse_next:
         add     r3, r3, r7
         b       ue_parse_loop
 ue_parse_done:
-        @ Device kind: 1 keyboard, 2 hub, 0 other.
+        @ Device kind: 1 keyboard, 2 hub, 3 network, 0 other.
+        ldr     r12, =usb_enum_net_flag
+        ldr     r12, [r12]
+        cmp     r12, #0
+        bne     ue_kind_net
+        ldr     r12, =usb_enum_smsc_flag
+        ldr     r12, [r12]
+        cmp     r12, #0
+        bne     ue_kind_net
         ldr     r0, [r4, #UE_CLASS]
         cmp     r0, #9
         beq     ue_kind_hub
@@ -676,6 +826,10 @@ ue_parse_done:
 ue_kind_hub:
         mov     r0, #2
         str     r0, [r4, #UE_KIND]
+        b       ue_kind_done
+ue_kind_net:
+        mov     r0, #3
+        str     r0, [r4, #UE_KIND]
 ue_kind_done:
         mov     r1, r11                 @ return iProduct
         mov     r0, #0
@@ -684,6 +838,7 @@ ue_fail:
         mvn     r0, #0
         mov     r1, #0
         pop     {r4-r11, pc}
+.ltorg
 
 @ ---------------------------------------------------------------
 @ Configure the root hub (address 1), power and reset each port, and
@@ -729,8 +884,19 @@ usb_hub_enumerate:
         ldr     r1, =usb_hub_port
         mov     r2, #1
         str     r2, [r1]
+        @ First downstream entry is usb_entries[1] at address 2.
+        ldr     r1, =usb_entries+UE_SIZE
+        ldr     r2, =usb_enum_entry
+        str     r1, [r2]
+        ldr     r1, =usb_enum_new_addr
+        mov     r2, #2
+        str     r2, [r1]
 
 uhe_port_loop:
+        @ Hub control requests always go to address 1.
+        ldr     r0, =usb_cur_addr
+        mov     r1, #1
+        str     r1, [r0]
         ldr     r6, =usb_hub_port
         ldr     r7, [r6]                @ port number
         ldr     r8, =usb_hub_nports
@@ -806,22 +972,16 @@ uhe_port_loop:
         ldr     r5, =usb_port_status
         ldrh    r0, [r5, #0]
         tst     r0, #1
-        beq     uhe_done
+        beq     uhe_next_port
         lsr     r1, r0, #9
         and     r1, r1, #1              @ low-speed bit
         ldr     r0, =usb_lsdev
         str     r1, [r0]
 
-        @ Enumerate the downstream device at address 2 into entry 1.
-        ldr     r0, =usb_entries+UE_SIZE
-        ldr     r1, =usb_enum_entry
-        str     r0, [r1]
-        ldr     r0, =usb_enum_new_addr
-        mov     r1, #2
-        str     r1, [r0]
+        @ Enumerate the downstream device into the next free entry.
         bl      usb_enumerate
         cmp     r0, #0
-        bne     uhe_done
+        bne     uhe_enum_fail
         mov     r11, r1                 @ iProduct
 
         @ Configure the downstream device if it is a HID keyboard.
@@ -869,7 +1029,7 @@ uhe_kbd_config:
         @ Copy keyboard settings.
         GET_ENTRY r4
         ldr     r0, =usb_kbd_addr
-        mov     r1, #2
+        ldr     r1, [r4, #UE_ADDR]
         str     r1, [r0]
         ldr     r0, [r4, #UE_EP]
         ldr     r1, =usb_kbd_ep
@@ -891,12 +1051,13 @@ uhe_mark:
         mov     r0, #1
         str     r0, [r4, #UE_PRESENT]
         ldr     r0, =usb_device_count
-        mov     r1, #2
+        ldr     r1, [r0]
+        add     r1, r1, #1
         str     r1, [r0]
 
         @ Fetch the product string for the downstream device.
         cmp     r11, #0
-        beq     uhe_done
+        beq     uhe_check_net
         mov     r0, #0x80
         mov     r1, #6
         orr     r2, r11, #0x0300
@@ -906,14 +1067,41 @@ uhe_mark:
         mov     r6, #1
         bl      usb_ctrl_msg
         cmp     r0, #0
-        bne     uhe_done
+        bne     uhe_check_net
         GET_ENTRY r4
         add     r0, r4, #UE_PROD_BUF
         mov     r1, #60
         bl      usb_parse_string
         GET_ENTRY r4
         str     r0, [r4, #UE_PROD_LEN]
-        b       uhe_done
+uhe_check_net:
+        GET_ENTRY r4
+        ldr     r0, [r4, #UE_KIND]
+        cmp     r0, #3
+        bne     uhe_device_done
+        mov     r0, r4
+        bl      net_usb_attach
+uhe_device_done:
+        @ Advance to the next entry and USB address.
+        ldr     r0, =usb_enum_entry
+        ldr     r1, [r0]
+        add     r1, r1, #UE_SIZE
+        str     r1, [r0]
+        ldr     r0, =usb_enum_new_addr
+        ldr     r1, [r0]
+        add     r1, r1, #1
+        str     r1, [r0]
+        b       uhe_next_port
+uhe_enum_fail:
+        ldr     r0, =usb_enum_entry
+        ldr     r1, [r0]
+        add     r1, r1, #UE_SIZE
+        str     r1, [r0]
+        ldr     r0, =usb_enum_new_addr
+        ldr     r1, [r0]
+        add     r1, r1, #1
+        str     r1, [r0]
+        b       uhe_next_port
 
 uhe_next_port:
         ldr     r6, =usb_hub_port
@@ -924,6 +1112,7 @@ uhe_next_port:
 
 uhe_done:
         pop     {r4-r11, pc}
+.ltorg
 
 @ ---------------------------------------------------------------
 @ HID keyboard polling.  Channel 1 is used for interrupt-IN.
@@ -1103,6 +1292,7 @@ upoll_reset_attempt:
         str     r1, [r0]
         ldr     r0, =usb_entries
         str     r1, [r0, #UE_PRESENT]
+        bl      net_usb_detach
         b       upoll_done
 upoll_kbd:
         @ Check for disconnection.
@@ -1119,6 +1309,7 @@ upoll_kbd:
         str     r1, [r0, #UE_PRESENT]
         ldr     r0, =usb_enum_attempted
         str     r1, [r0]
+        bl      net_usb_detach
         b       upoll_done
 upoll_kbd_present:
         ldr     r6, =usb_kbd_busy
@@ -1269,20 +1460,229 @@ ute_not_kbd:
 ute_maybe_hub:
         ldr     r4, =usb_entries
         ldr     r0, [r4, #UE_KIND]
+        cmp     r0, #3
+        bne     ute_check_hub
+        mov     r0, r4
+        bl      net_usb_attach
+        b       ute_done
+ute_check_hub:
+        ldr     r0, [r4, #UE_KIND]
         cmp     r0, #2
         bne     ute_done
         bl      usb_hub_enumerate
 ute_done:
         pop     {r4-r11, pc}
+.ltorg
+
+@ ---------------------------------------------------------------
+@ Bulk transfer helpers for the USB network adapter.
+@ usb_bulk_out: r0=devaddr, r1=ep, r2=mps, r3=toggle ptr, r4=buf, r5=len.
+@ Returns r0=0 ok, -1 fail.  Updates *toggle on success.
+.global usb_bulk_out
+usb_bulk_out:
+        push    {r4-r11, lr}
+        mov     r7, r0
+        mov     r6, r1
+        mov     r9, r2
+        mov     r8, r3
+        mov     r11, r4
+        mov     r10, r5
+        ldr     r1, =usb_x_ch
+        mov     r0, #3
+        str     r0, [r1]
+        ldr     r1, =usb_x_devaddr
+        str     r7, [r1]
+        ldr     r1, =usb_x_ep
+        str     r6, [r1]
+        ldr     r1, =usb_x_dir
+        mov     r0, #0
+        str     r0, [r1]
+        ldr     r1, =usb_x_type
+        mov     r0, #2                  @ bulk
+        str     r0, [r1]
+        ldr     r1, =usb_x_ls
+        ldr     r0, =usb_lsdev
+        ldr     r0, [r0]
+        str     r0, [r1]
+        ldr     r1, =usb_x_mps
+        str     r9, [r1]
+        ldr     r1, =usb_x_buf
+        str     r11, [r1]
+        ldr     r1, =usb_x_len
+        str     r10, [r1]
+        ldr     r1, =usb_x_pid
+        ldr     r0, [r8]
+        str     r0, [r1]
+        bl      usb_bulk_run
+        cmp     r0, #0
+        bne     ubo_fail
+        @ packets = ceil(len/mps), or 1 for zero length
+        mov     r2, #0
+        mov     r0, r10
+1:      cmp     r0, #0
+        beq     2f
+        add     r2, r2, #1
+        cmp     r0, r9
+        subhi   r0, r0, r9
+        movls   r0, #0
+        b       1b
+2:      cmp     r2, #0
+        moveq   r2, #1
+        tst     r2, #1
+        beq     ubo_ok
+        ldr     r0, [r8]
+        eor     r0, r0, #0x20000000
+        str     r0, [r8]
+ubo_ok:
+        mov     r0, #0
+        pop     {r4-r11, pc}
+ubo_fail:
+        mvn     r0, #0
+        pop     {r4-r11, pc}
+.ltorg
+
+@ usb_bulk_in: r0=devaddr, r1=ep, r2=mps, r3=toggle ptr, r4=buf, r5=maxlen.
+@ Returns r0=bytes received (0 when no frame is waiting), or -1 on error.
+.global usb_bulk_in
+usb_bulk_in:
+        push    {r4-r11, lr}
+        mov     r7, r0
+        mov     r6, r1
+        mov     r9, r2
+        mov     r8, r3
+        mov     r11, r4
+        mov     r10, r5
+        ldr     r1, =usb_x_ch
+        mov     r0, #2
+        str     r0, [r1]
+        ldr     r1, =usb_x_devaddr
+        str     r7, [r1]
+        ldr     r1, =usb_x_ep
+        str     r6, [r1]
+        ldr     r1, =usb_x_dir
+        mov     r0, #1                  @ IN
+        str     r0, [r1]
+        ldr     r1, =usb_x_type
+        mov     r0, #2                  @ bulk
+        str     r0, [r1]
+        ldr     r1, =usb_x_ls
+        ldr     r0, =usb_lsdev
+        ldr     r0, [r0]
+        str     r0, [r1]
+        ldr     r1, =usb_x_mps
+        str     r9, [r1]
+        ldr     r1, =usb_x_buf
+        str     r11, [r1]
+        ldr     r1, =usb_x_len
+        str     r10, [r1]
+        ldr     r1, =usb_x_pid
+        ldr     r0, [r8]
+        str     r0, [r1]
+        bl      usb_bulk_run
+        cmp     r0, #0
+        bgt     ubi_none                 @ 1 = no data/timeout
+        blt     ubi_fail
+        @ read remaining transfer size from HCTSIZ on channel 2
+        ldr     r0, =USB_BASE+HC_BASE+(2*HC_STRIDE)+HCTSIZ
+        ldr     r1, [r0]
+        ldr     r2, =0x7FFFF
+        and     r1, r1, r2
+        sub     r0, r10, r1              @ actual
+        cmp     r0, #0
+        movlt   r0, #0
+        cmp     r0, r10
+        movhi   r0, r10
+        mov     r6, r0                   @ save actual
+        @ update toggle: packets = ceil(actual/mps), or 1 for zero
+        mov     r2, #0
+        mov     r0, r6
+1:      cmp     r0, #0
+        beq     2f
+        add     r2, r2, #1
+        cmp     r0, r9
+        subhi   r0, r0, r9
+        movls   r0, #0
+        b       1b
+2:      cmp     r2, #0
+        moveq   r2, #1
+        tst     r2, #1
+        beq     ubi_ok
+        ldr     r0, [r8]
+        eor     r0, r0, #0x20000000
+        str     r0, [r8]
+ubi_ok:
+        mov     r0, r6
+        pop     {r4-r11, pc}
+ubi_none:
+        mov     r0, #0
+        pop     {r4-r11, pc}
+ubi_fail:
+        mvn     r0, #0
+        pop     {r4-r11, pc}
+.ltorg
+
+@ Run the currently programmed channel with a short timeout.
+@ Returns 0 = complete, 1 = no data/timeout, -1 = error.
+usb_bulk_run:
+        push    {r4-r8, lr}
+        ldr     r4, =usb_x_ch
+        ldr     r4, [r4]
+        lsl     r4, r4, #5
+        ldr     r5, =USB_BASE+HC_BASE
+        add     r4, r5, r4
+        bl      usb_channel_program
+        ldr     r6, =300000
+1:      ldr     r0, [r4, #HCINT]
+        tst     r0, #0x02               @ CHHLTD
+        bne     2f
+        subs    r6, r6, #1
+        bne     1b
+        @ Timeout: halt channel and return 'no data'.
+        ldr     r0, [r4, #HCCHAR]
+        orr     r0, r0, #0x40000000
+        str     r0, [r4, #HCCHAR]
+        ldr     r6, =100000
+11:     ldr     r0, [r4, #HCINT]
+        tst     r0, #0x02
+        bne     12f
+        subs    r6, r6, #1
+        bne     11b
+12:     ldr     r0, =0x3FF
+        str     r0, [r4, #HCINT]
+        mov     r0, #0
+        str     r0, [r4, #HCCHAR]
+        mov     r0, #1
+        pop     {r4-r8, pc}
+2:      ldr     r0, [r4, #HCINT]
+        ldr     r1, =0x00000F8C
+        tst     r0, r1
+        bne     3f
+        tst     r0, #0x01               @ XFERCOMPL
+        bne     4f
+        mov     r0, #1                  @ NAK or other non-fatal halt
+        b       5f
+3:      mvn     r0, #0
+        b       5f
+4:      mov     r0, #0
+5:      ldr     r1, =0x3FF
+        str     r1, [r4, #HCINT]
+        mov     r1, #0
+        str     r1, [r4, #HCCHAR]
+        pop     {r4-r8, pc}
+.ltorg
 
 @ ---------------------------------------------------------------
 .section .bss
 .balign 4
 .global usb_entries, usb_device_count
-usb_entries:        .skip UE_SIZE*4
+usb_entries:        .skip UE_SIZE*10
 usb_device_count:   .skip 4
 usb_enum_entry:     .skip 4
 usb_enum_new_addr:  .skip 4
+usb_enum_cfg_index: .skip 4
+usb_enum_net_flag:  .skip 4
+usb_enum_smsc_flag: .skip 4
+usb_enum_data_active: .skip 4
 usb_hub_nports:     .skip 4
 usb_hub_port:       .skip 4
 usb_port_status:    .skip 8

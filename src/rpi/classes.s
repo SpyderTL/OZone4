@@ -180,6 +180,9 @@ build_device_list:
         ldr     r10, [r8, #0]           @ present
         cmp     r10, #0
         beq     4f
+        ldr     r10, [r8, #4]           @ skip network entries (static device)
+        cmp     r10, #3
+        beq     4f
         mov     r0, r8
         mov     r1, r4
         mov     r2, r5
@@ -237,19 +240,20 @@ usb_entry_matches_filter:
 
 @ r0 = a, r1 = b, r2 = len.  Returns r0 = 1 when equal.
 bytes_equal:
+        push    {r4, lr}
         mov     r3, #0
 1:      cmp     r3, r2
         bhs     2f
         ldrb    r12, [r0, r3]
-        ldrb    r1, [r1, r3]
-        cmp     r12, r1
+        ldrb    r4, [r1, r3]
+        cmp     r12, r4
         bne     3f
         add     r3, r3, #1
         b       1b
 2:      mov     r0, #1
-        bx      lr
+        pop     {r4, pc}
 3:      mov     r0, #0
-        bx      lr
+        pop     {r4, pc}
 .ltorg
 
 @ ---------------------------------------------------------------
@@ -265,6 +269,7 @@ bytes_equal:
 .global dev_console_obj, dev_clock_obj, dev_storage_obj
 .global dev_gfx_obj, dev_usbctrl_obj
 .global dev_console_renderer_obj, dev_gfx_renderer_obj
+.global dev_net_obj
 
 string_class:
         .word   cn_String, 6, 0, string_imeth, string_smeth, 0, 0, 0
@@ -332,11 +337,15 @@ class_list:
         .word rpi_consoledevice_class, rpi_clockdevice_class
         .word rpi_storagedevice_class, rpi_usbcontroller_class
         .word usb_device_class, usb_keyboard_class, usb_hub_class
+        .word networkdevice_class, usbnetworkdevice_class, network_class
+        .word networkconnection_class, internetconnection_class
+        .word internetpacket_class, tcppacket_class, udppacket_class
+        .word ipaddress_class, macaddress_class
         .word 0
 
 static_devices:
         .word dev_gfx_obj, dev_console_obj, dev_clock_obj
-        .word dev_storage_obj, dev_usbctrl_obj, 0
+        .word dev_storage_obj, dev_usbctrl_obj, dev_net_obj, 0
 
 @ ---------------------------------------------------------------
 @ Method tables.
@@ -391,6 +400,7 @@ system_smeth:
         MENT n_Shutdown, 8, h_system_shutdown
         MENT n_Reset, 5, h_system_reset
         MENT n_GetPlatform, 11, h_system_getplatform
+        MENT n_GetAvailableMemory, 18, h_system_getavailablememory
         MENT n_GetDevices, 10, h_system_getdevices
         MENT n_GetProcessors, 13, h_system_getprocessors
         MENT n_GetConsoleDevices, 17, h_system_getconsole
@@ -562,6 +572,7 @@ dev_gfx_obj:            .skip 4
 dev_usbctrl_obj:        .skip 4
 dev_console_renderer_obj: .skip 4
 dev_gfx_renderer_obj:   .skip 4
+dev_net_obj:            .skip 4
 .section .rodata
 .balign 4
 kd_keyboard:    .ascii "keyboard"
@@ -598,6 +609,7 @@ n_GetMessage:   .ascii "GetMessage"
 n_Shutdown:     .ascii "Shutdown"
 n_Reset:        .ascii "Reset"
 n_GetPlatform:  .ascii "GetPlatform"
+n_GetAvailableMemory: .ascii "GetAvailableMemory"
 n_GetDevices:   .ascii "GetDevices"
 n_GetProcessors: .ascii "GetProcessors"
 n_GetConsoleDevices: .ascii "GetConsoleDevices"

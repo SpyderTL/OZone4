@@ -1405,41 +1405,45 @@ history_newer:
 1:      pop     {r4-r5, pc}
 
 history_show:
-        push    {r4-r6, lr}
+        push    {r4-r7, lr}
+        ldr     r4, =line_len
+        ldr     r5, [r4]                @ old line length for erase
         ldr     r0, =hist_sel
         ldr     r0, [r0]
         cmp     r0, #0
         bne     1f
         @ empty line
-        ldr     r0, =line_len
         mov     r1, #0
-        str     r1, [r0]
+        str     r1, [r4]
         ldr     r0, =line_buf
         strb    r1, [r0]
         b       3f
 1:      ldr     r1, =hist_count
         ldr     r1, [r1]
         sub     r0, r1, r0              @ hist_count - hist_sel
-        sub     r0, r0, #1              @ 0-based slot
         bl      history_slot
-        mov     r5, r0
-        ldrb    r6, [r5]
-        add     r5, r5, #1
-        ldr     r0, =line_len
-        str     r6, [r0]
+        mov     r6, r0
+        ldrb    r7, [r6]
+        add     r6, r6, #1
+        ldr     r4, =line_len
+        str     r7, [r4]
         ldr     r4, =line_buf
         mov     r2, #0
-2:      cmp     r2, r6
+2:      cmp     r2, r7
         bhs     21f
-        ldrb    r3, [r5, r2]
+        ldrb    r3, [r6, r2]
         strb    r3, [r4, r2]
         add     r2, r2, #1
         b       2b
 21:     mov     r3, #0
-        strb    r3, [r4, r6]
-3:      mov     r0, #13
-        bl      console_write
-        mov     r0, #'>'
+        strb    r3, [r4, r7]
+3:      add     r6, r5, #1              @ erase old prompt + line
+31:     cmp     r6, #0
+        beq     32f
+        bl      console_backspace
+        sub     r6, r6, #1
+        b       31b
+32:     mov     r0, #'>'
         bl      console_write
         ldr     r4, =line_buf
         ldr     r5, =line_len
@@ -1451,7 +1455,7 @@ history_show:
         bl      console_write
         add     r6, r6, #1
         b       4b
-5:      pop     {r4-r6, pc}
+5:      pop     {r4-r7, pc}
 .ltorg
 
 @ ---------------------------------------------------------------

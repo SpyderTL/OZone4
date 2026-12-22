@@ -20,4 +20,4 @@ if [ ! -x "$QEMU" ]; then
     exit 1
 fi
 
-"$QEMU" -M raspi1ap -cpu arm1176 -m 512M -kernel "$KERNEL" -device usb-kbd "$@"
+"$QEMU" -M raspi1ap -cpu arm1176 -m 512M -kernel "$KERNEL" -device usb-kbd -device usb-net,netdev=n0 -netdev user,id=n0 "$@"
