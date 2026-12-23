@@ -160,7 +160,7 @@ sealed class MeterGame : Game
         TargetElapsedTime = TimeSpan.FromTicks(166670);
         Window.AllowUserResizing = false;
         Window.Title = "OZone4 XR18 Meters";
-        IsMouseVisible = true;
+        IsMouseVisible = false;
         sendInterval = 8.0;
     }
 
