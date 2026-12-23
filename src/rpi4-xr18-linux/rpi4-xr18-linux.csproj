@@ -2,8 +2,6 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
-    <RuntimeIdentifier>linux-arm64</RuntimeIdentifier>
-    <SelfContained>true</SelfContained>
     <AssemblyName>rpi4-xr18-linux</AssemblyName>
     <RootNamespace>Rpi4Xr18Linux</RootNamespace>
     <Nullable>enable</Nullable>
@@ -14,5 +12,11 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.6.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="Assets\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
   </ItemGroup>
 </Project>

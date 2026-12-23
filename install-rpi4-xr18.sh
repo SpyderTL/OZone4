@@ -26,13 +26,19 @@ cp -r "$APP_SRC"/. "$APP"/
 chmod +x "$APP/rpi4-xr18-linux"
 echo "installed app in $APP"
 
-# SDL on KMS/DRM needs EGL, GLES, DRM and GBM.
+# SDL on KMS/DRM needs EGL, GLES, DRM, GBM and the Mesa DRI drivers.
 echo "installing display libraries..."
 if apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-        --no-install-recommends libegl1 libgles2 libdrm2 libgbm1; then
+        --no-install-recommends libegl1 libgles2 libdrm2 libgbm1 libgl1-mesa-dri; then
     echo "display libraries installed"
+elif compgen -G "$HERE/xr18-debs/*.deb" >/dev/null 2>&1; then
+    # Offline install: all needed .deb files are in xr18-debs next to this script.
+    echo "apt failed; installing local packages from $HERE/xr18-debs"
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+        --no-install-recommends "$HERE"/xr18-debs/*.deb || \
+        DEBIAN_FRONTEND=noninteractive dpkg -i "$HERE"/xr18-debs/*.deb || true
 else
-    echo "warning: apt failed; install libegl1 libgles2 libdrm2 libgbm1 by hand"
+    echo "warning: apt failed; install libegl1 libgles2 libdrm2 libgbm1 libgl1-mesa-dri by hand"
 fi
 
 # List any library that is still missing.
@@ -89,6 +95,10 @@ WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
 systemctl enable rpi4-xr18.service
+
+# Stop any copy that was started by hand, so the service can take the display.
+pkill -x rpi4-xr18-linux 2>/dev/null || true
+sleep 1
 
 if [ "$NEED_REBOOT" = 1 ]; then
     echo "boot config changed; reboot the Pi: sudo reboot"
