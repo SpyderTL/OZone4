@@ -42,5 +42,8 @@ if [ ! -f "$DEST/rpi4-xr18-linux" ]; then
     echo "missing $DEST/rpi4-xr18-linux"
     exit 1
 fi
+# Copy the on-Pi install script to the boot partition root with LF line endings.
+sed 's/\r$//' install-rpi4-xr18.sh > "$BOOT/install-rpi4-xr18.sh"
 sync
 echo "copied $(du -sk "$APP" | cut -f1) KiB to $DEST (on the Pi: /boot/xr18)"
+echo "copied $BOOT/install-rpi4-xr18.sh; on the Pi run: sudo bash /boot/install-rpi4-xr18.sh"
