@@ -30,6 +30,7 @@ sealed class MeterGame : Game
     {
         new BarsVisualization(),
         new DragonVisualization(),
+        new StormVisualization(),
     };
     IVisualization visualization;
     SpriteBatch? fadeBatch;
@@ -93,6 +94,8 @@ sealed class MeterGame : Game
             requested = 0;
         if (IsNewPress(keys, Keys.D2) || IsNewPress(keys, Keys.NumPad2))
             requested = 1;
+        if (IsNewPress(keys, Keys.D3) || IsNewPress(keys, Keys.NumPad3))
+            requested = 2;
         previousKeys = keys;
         if (requested >= 0 && fadeState == FadeState.None && visualizations[requested] != visualization)
         {
