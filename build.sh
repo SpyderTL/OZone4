@@ -73,6 +73,18 @@ done
 "$AARCH64_BIN/aarch64-none-elf-objcopy" -O binary build/rpi4-xr18.elf build/rpi4-xr18.img
 echo "built build/rpi4-xr18.img ($(stat -c %s build/rpi4-xr18.img) bytes)"
 
+# Raspberry Pi 4 Linux XR18 meter viewer (.NET 11 + MonoGame, linux-arm64 ELF).
+DOTNET11="${DOTNET11:-$HOME/AppData/Local/ozone4-tools/dotnet11/dotnet.exe}"
+mkdir -p build/rpi4-xr18-linux
+rm -rf build/rpi4-xr18-linux/*
+DOTNET_CLI_TELEMETRY_OPTOUT=1 "$DOTNET11" publish src/rpi4-xr18-linux/rpi4-xr18-linux.csproj \
+    -c Release -r linux-arm64 --self-contained true -o build/rpi4-xr18-linux
+if [ ! -f build/rpi4-xr18-linux/rpi4-xr18-linux ]; then
+    echo "missing build/rpi4-xr18-linux/rpi4-xr18-linux"
+    exit 1
+fi
+echo "built build/rpi4-xr18-linux/rpi4-xr18-linux (ELF, $(du -sk build/rpi4-xr18-linux | cut -f1) KiB with runtime)"
+
 # x86-64 bare-metal PC image: 512-byte boot sector plus flat kernel at 0x10000.
 NASM="${NASM:-$HOME/AppData/Local/ozone4-tools/nasm/nasm-2.16.03/nasm.exe}"
 mkdir -p build/x64
