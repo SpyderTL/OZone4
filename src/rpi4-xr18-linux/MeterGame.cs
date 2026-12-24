@@ -46,6 +46,14 @@ sealed class MeterGame : Game
         new AnvilVisualization(),
         new PartyDragonVisualization(),
         new LogoVisualization(),
+        new NeonCityVisualization(),
+        new VolcanoVisualization(),
+        new SamuraiVisualization(),
+        new GrungeGarageVisualization(),
+        new MetalStageVisualization(),
+        new GrungeRainVisualization(),
+        new DemonVisualization(),
+        new GhoulVisualization(),
     };
     IVisualization visualization;
     SpriteBatch? fadeBatch;
@@ -141,6 +149,22 @@ sealed class MeterGame : Game
             requested = 16;
         if (IsNewPress(keys, Keys.H))
             requested = 17;
+        if (IsNewPress(keys, Keys.I))
+            requested = 18;
+        if (IsNewPress(keys, Keys.J))
+            requested = 19;
+        if (IsNewPress(keys, Keys.K))
+            requested = 20;
+        if (IsNewPress(keys, Keys.L))
+            requested = 21;
+        if (IsNewPress(keys, Keys.M))
+            requested = 22;
+        if (IsNewPress(keys, Keys.N))
+            requested = 23;
+        if (IsNewPress(keys, Keys.O))
+            requested = 24;
+        if (IsNewPress(keys, Keys.P))
+            requested = 25;
         previousKeys = keys;
         if (requested >= 0 && fadeState == FadeState.None && visualizations[requested] != visualization)
         {
