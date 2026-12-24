@@ -54,6 +54,7 @@ sealed class MeterGame : Game
         new GrungeRainVisualization(),
         new DemonVisualization(),
         new GhoulVisualization(),
+        new CloudVisualization(),
     };
     IVisualization visualization;
     SpriteBatch? fadeBatch;
@@ -165,6 +166,8 @@ sealed class MeterGame : Game
             requested = 24;
         if (IsNewPress(keys, Keys.P))
             requested = 25;
+        if (IsNewPress(keys, Keys.Q))
+            requested = 26;
         previousKeys = keys;
         if (requested >= 0 && fadeState == FadeState.None && visualizations[requested] != visualization)
         {
