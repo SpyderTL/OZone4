@@ -31,6 +31,21 @@ sealed class MeterGame : Game
         new BarsVisualization(),
         new DragonVisualization(),
         new StormVisualization(),
+        new CampfireVisualization(),
+        new HauntedHouseVisualization(),
+        new DeepSeaVisualization(),
+        new SpaceVisualization(),
+        new GhostTrainVisualization(),
+        new SkeletonBandVisualization(),
+        new AmpWallVisualization(),
+        new PyroVisualization(),
+        new LaserVisualization(),
+        new CrowdVisualization(),
+        new GearsVisualization(),
+        new BlindersVisualization(),
+        new AnvilVisualization(),
+        new PartyDragonVisualization(),
+        new LogoVisualization(),
     };
     IVisualization visualization;
     SpriteBatch? fadeBatch;
@@ -96,6 +111,36 @@ sealed class MeterGame : Game
             requested = 1;
         if (IsNewPress(keys, Keys.D3) || IsNewPress(keys, Keys.NumPad3))
             requested = 2;
+        if (IsNewPress(keys, Keys.D4) || IsNewPress(keys, Keys.NumPad4))
+            requested = 3;
+        if (IsNewPress(keys, Keys.D5) || IsNewPress(keys, Keys.NumPad5))
+            requested = 4;
+        if (IsNewPress(keys, Keys.D6) || IsNewPress(keys, Keys.NumPad6))
+            requested = 5;
+        if (IsNewPress(keys, Keys.D7) || IsNewPress(keys, Keys.NumPad7))
+            requested = 6;
+        if (IsNewPress(keys, Keys.D8) || IsNewPress(keys, Keys.NumPad8))
+            requested = 7;
+        if (IsNewPress(keys, Keys.D9) || IsNewPress(keys, Keys.NumPad9))
+            requested = 8;
+        if (IsNewPress(keys, Keys.D0) || IsNewPress(keys, Keys.NumPad0))
+            requested = 9;
+        if (IsNewPress(keys, Keys.A))
+            requested = 10;
+        if (IsNewPress(keys, Keys.B))
+            requested = 11;
+        if (IsNewPress(keys, Keys.C))
+            requested = 12;
+        if (IsNewPress(keys, Keys.D))
+            requested = 13;
+        if (IsNewPress(keys, Keys.E))
+            requested = 14;
+        if (IsNewPress(keys, Keys.F))
+            requested = 15;
+        if (IsNewPress(keys, Keys.G))
+            requested = 16;
+        if (IsNewPress(keys, Keys.H))
+            requested = 17;
         previousKeys = keys;
         if (requested >= 0 && fadeState == FadeState.None && visualizations[requested] != visualization)
         {

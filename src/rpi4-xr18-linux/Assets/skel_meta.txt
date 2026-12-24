@@ -1,0 +1,3 @@
+guitar 98 98
+bass 100 98
+drum 130 150

@@ -1,0 +1,10 @@
+chimney 92 50
+light 44 142
+ghost 300 104
+wheel 72 192 28
+wheel 140 178 42
+wheel 238 178 42
+wheel 414 194 26
+wheel 562 194 26
+wheel 662 194 26
+wheel 810 194 26
